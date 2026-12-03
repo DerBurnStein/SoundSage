@@ -173,7 +173,7 @@ export function SyncCard() {
       ? ['source',         'generated',                                 'sample listener']
       : ['spotify access', status.tokens === 'expired' ? 'renewing' : 'ok', status.tokens === 'fresh' ? 'token valid' : 'refreshes on next sync'],
     ['latest play',      status.cursor ? relTime(status.cursor) : 'none', status.cursor ? clockTime(status.cursor) : 'nothing recorded yet'],
-    ['plays recorded',   status.eventCount.toLocaleString(),            `+${status.eventsToday.toLocaleString()} today`],
+    ['plays recorded',   status.eventCount.toLocaleString('en-US'),            `+${status.eventsToday.toLocaleString('en-US')} today`],
     ['last sync',        status.lastSyncAt ? relTime(status.lastSyncAt) : 'never', isDemo ? 'kept current automatically' : 'every 15 min'],
   ] : [];
 

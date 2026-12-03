@@ -350,7 +350,7 @@ function SyntheticTab({
         onFail();
         return;
       }
-      onBusy(`Done — ${result.totalPlaysGenerated.toLocaleString()} estimated plays added. Your charts are filling in.`);
+      onBusy(`Done — ${result.totalPlaysGenerated.toLocaleString('en-US')} estimated plays added. Your charts are filling in.`);
       onDone();
     } catch {
       onBusy('The request didn’t go through. Check your connection and try again.');
@@ -441,7 +441,7 @@ function EshTab({ working, onStart, onFail, onBusy, onDone }: TabProps) {
 
     if (last?.status === 'complete') {
       onBusy(
-        `Done — ${last.inserted.toLocaleString()} plays imported. Artwork and genres will fill in over the next few minutes.`
+        `Done — ${last.inserted.toLocaleString('en-US')} plays imported. Artwork and genres will fill in over the next few minutes.`
       );
       onDone();
       return;
@@ -496,7 +496,7 @@ function EshTab({ working, onStart, onFail, onBusy, onDone }: TabProps) {
 
       {progress && progress.status === 'running' && (
         <p style={{ marginTop: 10, fontSize: 11, color: 'var(--muted)', fontFamily: 'var(--font-mono)' }}>
-          {progress.inserted.toLocaleString()} plays saved · {progress.totalEntries.toLocaleString()} entries read
+          {progress.inserted.toLocaleString('en-US')} plays saved · {progress.totalEntries.toLocaleString('en-US')} entries read
         </p>
       )}
     </div>
@@ -546,7 +546,7 @@ function LastfmTab({ working, onStart, onFail, onBusy, onDone }: TabProps) {
         errorMessage?: string;
       };
       if (state.status === 'complete') {
-        onBusy(`Done — ${state.inserted.toLocaleString()} plays imported from Last.fm.`);
+        onBusy(`Done — ${state.inserted.toLocaleString('en-US')} plays imported from Last.fm.`);
         onDone();
         return;
       }
@@ -557,7 +557,7 @@ function LastfmTab({ working, onStart, onFail, onBusy, onDone }: TabProps) {
       }
       onBusy(
         `Page ${state.pagesProcessed} of ${state.totalPages || '…'} — ` +
-          `${state.inserted.toLocaleString()} plays imported` +
+          `${state.inserted.toLocaleString('en-US')} plays imported` +
           (state.unresolvedTracks > 0 ? `, ${state.unresolvedTracks} not found on Spotify` : '')
       );
     }

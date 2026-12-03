@@ -368,9 +368,9 @@ export function ActivityRibbon({ data, grain, loading }: ActivityRibbonProps) {
               }}
             >
               {hoveredBucket
-                ? `${hoveredBucket.plays.toLocaleString()} plays`
+                ? `${hoveredBucket.plays.toLocaleString('en-US')} plays`
                 : peakBucket
-                ? `${peakBucket.plays.toLocaleString()} plays`
+                ? `${peakBucket.plays.toLocaleString('en-US')} plays`
                 : ''}
             </div>
           </div>

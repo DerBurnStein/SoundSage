@@ -157,6 +157,42 @@ test.describe('demo dashboard', () => {
     }
   });
 
+  // Server and browser render the same components; anything formatted from
+  // the device's clock, zone or locale comes out differently on each and
+  // React reports a hydration error (the weekly chart did exactly this for
+  // every evening visitor in the Americas). Browsers far from the server's
+  // zone, in a locale with different number grouping, flush those out.
+  for (const where of [
+    { timezoneId: 'Asia/Tokyo', locale: 'de-DE' },
+    { timezoneId: 'America/Los_Angeles', locale: 'en-US' },
+    { timezoneId: 'Pacific/Kiritimati', locale: 'fr-FR' },
+  ]) {
+    test(`pages hydrate cleanly from ${where.timezoneId} (${where.locale})`, async ({ browser }) => {
+      const context = await browser.newContext(where);
+      await context.addCookies([{ name: 'soundsage_demo', value: '1', url: base }]);
+      const page = await context.newPage();
+      const problems: string[] = [];
+      page.on('pageerror', (err) => problems.push(String(err).slice(0, 200)));
+      page.on('console', (msg) => {
+        if (msg.type() === 'error' && /hydrat|did not match|Minified React error/i.test(msg.text())) {
+          problems.push(msg.text().slice(0, 200));
+        }
+      });
+      for (const path of [
+        '/?range=1y',
+        '/history',
+        '/patterns',
+        '/tracks?view=recent',
+        '/artists?view=discovery',
+        '/patterns?view=mood-clusters',
+      ]) {
+        await page.goto(`${base}${path}`, { waitUntil: 'networkidle' });
+      }
+      await context.close();
+      expect(problems).toEqual([]);
+    });
+  }
+
   test('nothing overflows sideways on a phone', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     for (const path of ['/', '/history', '/patterns', '/tracks', '/artists']) {

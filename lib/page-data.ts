@@ -266,12 +266,29 @@ export async function getWeekly(
   weekCount = 12
 ): Promise<WeeklySpark> {
   const safeCount = Math.max(2, Math.min(120, Math.floor(weekCount)));
-  const start = new Date();
-  start.setUTCDate(start.getUTCDate() - safeCount * 7);
+
+  // The window ends with the week the listener is in now and runs back
+  // `safeCount` weeks, Monday to Monday on their own calendar. Dates here
+  // are local calendar dates written as UTC — the same encoding
+  // date_trunc() hands back for a zone-shifted timestamp — so the bucket
+  // keys line up exactly.
+  //
+  // (This used to start "N weeks before now" and count forward, which left
+  // out the current week entirely while the chart labelled its last point
+  // as today.)
+  const WEEK_MS = 7 * 86_400_000;
+  const todayLocal = new Date(`${localDateString(new Date(), tz)}T00:00:00Z`);
+  const sinceMonday = (todayLocal.getUTCDay() + 6) % 7;
+  const currentMonday = new Date(todayLocal.getTime() - sinceMonday * 86_400_000);
+  const firstMonday = new Date(currentMonday.getTime() - (safeCount - 1) * WEEK_MS);
+  // Two days of slack covers any UTC offset; out-of-window buckets are
+  // simply never looked up.
+  const lowerBound = new Date(firstMonday.getTime() - 2 * 86_400_000);
 
   return cached<WeeklySpark>(
     // weekCount in the key so different consumers don't stomp each other.
-    `stats:${userId}:weekly:v3:${safeCount}:${tz}`,
+    // v4: includes the current week and each week's start date.
+    `stats:${userId}:weekly:v4:${safeCount}:${tz}`,
     300,
     async () => {
       const rows = await db.$queryRawUnsafe<WeeklyRow[]>(
@@ -283,7 +300,7 @@ export async function getWeekly(
          GROUP BY week
          ORDER BY week`,
         userId,
-        start,
+        lowerBound,
         tz
       );
       const minsByWeek = new Map<string, number>();
@@ -292,17 +309,13 @@ export async function getWeekly(
         minsByWeek.set(key, Math.round(Number(r.total_ms ?? 0) / 60_000));
       }
       const weeks: number[] = [];
-      const cursor = new Date(start);
-      const day = cursor.getUTCDay();
-      const monShift = (day + 6) % 7;
-      cursor.setUTCDate(cursor.getUTCDate() - monShift);
-      cursor.setUTCHours(0, 0, 0, 0);
+      const starts: string[] = [];
       for (let i = 0; i < safeCount; i++) {
-        const key = cursor.toISOString();
+        const key = new Date(firstMonday.getTime() + i * WEEK_MS).toISOString();
+        starts.push(key);
         weeks.push(minsByWeek.get(key) ?? 0);
-        cursor.setUTCDate(cursor.getUTCDate() + 7);
       }
-      return { weeks };
+      return { weeks, starts };
     }
   );
 }

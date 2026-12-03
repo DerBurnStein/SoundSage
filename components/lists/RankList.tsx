@@ -21,8 +21,10 @@ interface TrackListProps {
   seeAllHref?: string;
   /** What the right-hand date column means, for lists ordered by time. */
   dateLabel?:  string;
+  /** The listener's timezone, so those dates are days on their calendar. */
+  timeZone?:   string;
 }
-export function TrackRankList({ title, kicker, items, seeAllHref, dateLabel }: TrackListProps) {
+export function TrackRankList({ title, kicker, items, seeAllHref, dateLabel, timeZone }: TrackListProps) {
   if (!items.length) {
     return (
       <RankListEmpty
@@ -48,7 +50,7 @@ export function TrackRankList({ title, kicker, items, seeAllHref, dateLabel }: T
           art={<Artwork src={it.album.imageUrl} size={48} fallback="曲" />}
           detail={
             dateLabel
-              ? `${dateLabel} ${shortDate(it.lastPlayedAt)}`
+              ? `${dateLabel} ${shortDate(it.lastPlayedAt, timeZone)}`
               : it.totalMs > 0
                 ? fmtMs(it.totalMs)
                 : undefined
@@ -235,9 +237,14 @@ function RankRow({ rank, plays, max, art, detail, children }: {
   );
 }
 
-/** "Nov 3" — the bucket is an instant; the viewer's own calendar is fine here. */
-function shortDate(iso: string): string {
-  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+/** "Nov 3" on the listener's calendar (the server's own zone is UTC). */
+function shortDate(iso: string, timeZone?: string): string {
+  const options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' };
+  try {
+    return new Date(iso).toLocaleDateString('en-US', { ...options, timeZone });
+  } catch {
+    return new Date(iso).toLocaleDateString('en-US', { ...options, timeZone: 'UTC' });
+  }
 }
 
 function RankListEmpty({

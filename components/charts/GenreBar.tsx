@@ -117,7 +117,7 @@ export function GenreBar({ data, loading }: GenreBarProps) {
               <span style={{ color: 'var(--muted)', fontFamily: 'var(--font-mincho)', fontStyle: 'italic' }}>
                 {' · '}
               </span>
-              <Mono style={{ fontSize: 16 }}>{focused.plays.toLocaleString()} plays</Mono>
+              <Mono style={{ fontSize: 16 }}>{focused.plays.toLocaleString('en-US')} plays</Mono>
               <span style={{ color: 'var(--dim)' }}>
                 {' · '}
                 {(focused.share * 100).toFixed(1)}% of period

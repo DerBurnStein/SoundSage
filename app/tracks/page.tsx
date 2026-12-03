@@ -3,6 +3,7 @@ export const dynamic = 'force-dynamic';
 import type { Metadata } from 'next';
 import { auth } from '@/lib/auth';
 import { parseRange } from '@/lib/range';
+import { resolveUserTimezone } from '@/lib/timezone';
 import {
   getSpotifyConnection,
   getTopTracks,
@@ -80,6 +81,7 @@ export default async function TracksPage({ searchParams }: PageProps) {
           kicker={meta.chartKicker}
           items={items}
           dateLabel={view === 'recent' ? 'first heard' : undefined}
+          timeZone={view === 'recent' ? await resolveUserTimezone(session.userId, null) : undefined}
         />
       </>
     );

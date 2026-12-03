@@ -171,7 +171,7 @@ export function EnrichmentRunner() {
         }}
       />
       <span>
-        GATHERING GENRES &amp; ARTWORK · {remaining.toLocaleString()} TO GO
+        GATHERING GENRES &amp; ARTWORK · {remaining.toLocaleString('en-US')} TO GO
       </span>
     </div>
   );

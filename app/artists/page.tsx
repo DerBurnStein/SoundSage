@@ -85,6 +85,7 @@ export default async function ArtistsPage({ searchParams }: PageProps) {
 }
 
 async function renderArtistView(userId: string, view: ArtistView) {
+  const tz = await resolveUserTimezone(userId, null);
   switch (view) {
     case 'top50': {
       const top = await getTopArtists(userId, parseRange('all'), 50);
@@ -105,7 +106,6 @@ async function renderArtistView(userId: string, view: ArtistView) {
       );
     }
     case 'new-month': {
-      const tz = await resolveUserTimezone(userId, null);
       const entries = await getNewArtistsThisMonth(userId, tz, 50);
       return (
         <>
@@ -115,7 +115,7 @@ async function renderArtistView(userId: string, view: ArtistView) {
             title="New this month"
             subtitle={`${entries.length.toLocaleString()} fresh names entered the rotation.`}
           />
-          <DiscoveryList items={entries} secondaryLabel="first heard" emptyMessage="No new artists yet this month." />
+          <DiscoveryList items={entries} timeZone={tz} secondaryLabel="first heard" emptyMessage="No new artists yet this month." />
         </>
       );
     }
@@ -129,7 +129,7 @@ async function renderArtistView(userId: string, view: ArtistView) {
             title="Discovery trail"
             subtitle="The order you met them, latest first."
           />
-          <DiscoveryList items={entries} secondaryLabel="first heard" emptyMessage="No discoveries logged yet." />
+          <DiscoveryList items={entries} timeZone={tz} secondaryLabel="first heard" emptyMessage="No discoveries logged yet." />
         </>
       );
     }
@@ -153,11 +153,13 @@ async function renderArtistView(userId: string, view: ArtistView) {
 // ─── Local list component for discovery / new-month views ────────────────────
 
 function DiscoveryList({
-  items, secondaryLabel, emptyMessage,
+  items, secondaryLabel, emptyMessage, timeZone,
 }: {
   items:          DiscoveryEntry[];
   secondaryLabel: string;
   emptyMessage:   string;
+  /** The listener's timezone — "first heard" is a day on their calendar. */
+  timeZone:       string;
 }) {
   if (items.length === 0) {
     return (
@@ -205,7 +207,7 @@ function DiscoveryList({
               </div>
               <div style={{ textAlign: 'right', minWidth: 96 }}>
                 <Mono style={{ fontSize: 13, color: 'var(--ink)' }}>
-                  {formatDate(it.firstHeardAt)}
+                  {formatDate(it.firstHeardAt, timeZone)}
                 </Mono>
                 <div style={{ fontFamily: 'var(--font-mono)', fontSize: 9, color: 'var(--dim)', letterSpacing: '0.05em', marginTop: 2 }}>
                   {it.plays.toLocaleString()} {it.plays === 1 ? 'PLAY' : 'PLAYS'} SINCE
@@ -219,10 +221,11 @@ function DiscoveryList({
   );
 }
 
-function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  });
+function formatDate(iso: string, timeZone: string): string {
+  const options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', year: 'numeric' };
+  try {
+    return new Date(iso).toLocaleDateString('en-US', { ...options, timeZone });
+  } catch {
+    return new Date(iso).toLocaleDateString('en-US', { ...options, timeZone: 'UTC' });
+  }
 }
