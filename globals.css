@@ -1195,3 +1195,9 @@ a.day-pager-link:hover { background: var(--ink); color: var(--paper); }
   .chart-scroll--recent { direction: rtl; }
   .chart-scroll--recent > svg { direction: ltr; }
 }
+
+/* Section banner on small screens: the title needs the room the crest takes. */
+@media (max-width: 720px) {
+  .noren-title { font-size: 26px !important; }
+  .noren-crest { display: none; }
+}

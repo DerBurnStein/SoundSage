@@ -291,6 +291,7 @@ export default async function OverviewPage({ searchParams }: PageProps) {
   return (
     <>
       <MotifRail tab="overview" />
+      <h1 className="sr-only">Overview — your listening over the {WINDOW_LABEL[parsedRange.range]}</h1>
 
       <Lede
         eyebrow="A — Plays this period"
