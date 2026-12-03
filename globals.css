@@ -1201,3 +1201,41 @@ a.day-pager-link:hover { background: var(--ink); color: var(--paper); }
   .noren-title { font-size: 26px !important; }
   .noren-crest { display: none; }
 }
+
+/* "On this day last year" — a single ruled line on the History index. */
+.almanac-note {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 16px 4px;
+  color: var(--ink);
+  text-decoration: none;
+  transition: background-color 0.15s ease;
+}
+.almanac-note:hover { background: var(--paper-2); }
+.almanac-note:hover .almanac-note-arrow { transform: translateX(4px); }
+.almanac-note-mark {
+  flex-shrink: 0;
+  font-family: var(--font-mincho);
+  font-size: 20px;
+  font-weight: 500;
+  color: var(--seal);
+  letter-spacing: 0.1em;
+}
+.almanac-note-text {
+  display: block;
+  margin-top: 5px;
+  font-family: var(--font-serif);
+  font-size: 18px;
+  color: var(--ink);
+}
+.almanac-note-arrow {
+  flex-shrink: 0;
+  font-family: var(--font-serif);
+  font-size: 18px;
+  color: var(--seal);
+}
+@media (max-width: 720px) {
+  .almanac-note { gap: 12px; }
+  .almanac-note-text { font-size: 16px; }
+}

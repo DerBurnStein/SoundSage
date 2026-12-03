@@ -18,6 +18,7 @@ import {
   getDailyCounts,
   historyWindow,
   localDateString,
+  sameDayLastYear,
 } from '@/lib/page-data';
 import type { RecentEvent } from '@/types';
 
@@ -29,7 +30,7 @@ import { YearCalendar } from '@/components/charts/YearCalendar';
 import { RecentStream } from '@/components/lists/RecentStream';
 import { SignInPrompt, ConnectSpotifyPrompt } from '@/components/EmptyState';
 import { SignInButton } from '@/components/SignInButton';
-import { fmtMins } from '@/components/primitives';
+import { Caps, fmtMins } from '@/components/primitives';
 
 export const metadata: Metadata = { title: 'History' };
 
@@ -131,12 +132,41 @@ export default async function HistoryPage({ searchParams }: PageProps) {
     { kanji: '四', label: 'Last week', hint: plays(counts.lastWeek),  href: '/history?view=last-week' },
   ];
 
+  // An almanac's oldest trick: what was happening on this date a year ago.
+  // Shown only when something was actually played that day.
+  const lastYear = sameDayLastYear(today);
+  const onThisDay = daily.find((d) => d.date === lastYear && d.plays > 0) ?? null;
+
   return (
     <>
       <TabIndex
         subtitle="A chronicle of every play, in tide order."
         items={items}
       />
+      {onThisDay && (
+        <section style={{ padding: '0 28px', borderBottom: '1px solid var(--rule)' }}>
+          <div style={{ maxWidth: 1200, margin: '0 auto' }}>
+            <Link href={`/history?day=${lastYear}`} className="almanac-note">
+              <span aria-hidden="true" className="almanac-note-mark">去年</span>
+              <span style={{ minWidth: 0, flex: 1 }}>
+                <Caps>On this day last year</Caps>
+                <span className="almanac-note-text">
+                  {new Date(`${lastYear}T00:00:00Z`).toLocaleDateString('en-US', {
+                    weekday: 'long',
+                    month: 'long',
+                    day: 'numeric',
+                    year: 'numeric',
+                    timeZone: 'UTC',
+                  })}
+                  {' — '}
+                  {plays(onThisDay.plays)}, {fmtMins(onThisDay.mins)} of listening
+                </span>
+              </span>
+              <span aria-hidden="true" className="tab-index-arrow almanac-note-arrow">→</span>
+            </Link>
+          </div>
+        </section>
+      )}
       <YearCalendar days={daily} today={today} />
       <ActivityRibbon data={activity.buckets} grain={activity.grain} />
     </>

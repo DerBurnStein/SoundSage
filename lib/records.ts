@@ -89,3 +89,15 @@ export function computeRecords(days: DayCount[], today: string): ListeningRecord
     busiestDay: busiest,
   };
 }
+
+/**
+ * The same calendar date one year earlier (YYYY-MM-DD in, YYYY-MM-DD out).
+ * 29 February maps to 28 February in years that have no 29th.
+ */
+export function sameDayLastYear(date: string): string {
+  const [y, m, d] = date.split('-').map(Number) as [number, number, number];
+  const year = y - 1;
+  const daysInMonth = new Date(Date.UTC(year, m, 0)).getUTCDate();
+  const day = Math.min(d, daysInMonth);
+  return `${String(year).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}

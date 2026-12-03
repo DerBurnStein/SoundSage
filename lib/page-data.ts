@@ -12,11 +12,17 @@ import { db } from './db';
 import { cached } from './cache';
 import type { ParsedRange } from './range';
 import { trackMood, quadrantOf, type MoodQuadrantId } from './mood';
-import { computeRecords, localDateString, type DayCount, type ListeningRecords } from './records';
+import {
+  computeRecords,
+  localDateString,
+  sameDayLastYear,
+  type DayCount,
+  type ListeningRecords,
+} from './records';
 
 // Pure calendar / streak helpers live in lib/records.ts so they can be
 // unit-tested without the database client; re-exported for callers here.
-export { computeRecords, localDateString, type DayCount, type ListeningRecords };
+export { computeRecords, localDateString, sameDayLastYear, type DayCount, type ListeningRecords };
 
 // historyWindow is a pure, framework-free helper — kept in its own module
 // so the unit tests can import it without booting the Prisma client. We

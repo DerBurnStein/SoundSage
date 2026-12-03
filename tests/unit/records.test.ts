@@ -1,6 +1,6 @@
 // SoundSage — streaks and records
 import { describe, it, expect } from 'vitest';
-import { computeRecords, localDateString, type DayCount } from '@/lib/records';
+import { computeRecords, localDateString, sameDayLastYear, type DayCount } from '@/lib/records';
 
 const day = (date: string, plays: number, mins = plays * 3): DayCount => ({ date, plays, mins });
 
@@ -68,6 +68,21 @@ describe('computeRecords', () => {
     expect(r.daysListened).toBe(3);
     // the zero-play day breaks the run between the 1st and the 3rd
     expect(r.longestStreak).toBe(2);
+  });
+});
+
+describe('sameDayLastYear', () => {
+  it('steps back one year on the same date', () => {
+    expect(sameDayLastYear('2026-12-02')).toBe('2025-12-02');
+    expect(sameDayLastYear('2026-01-01')).toBe('2025-01-01');
+  });
+
+  it('lands on 28 February when last year had no 29th', () => {
+    expect(sameDayLastYear('2028-02-29')).toBe('2027-02-28');
+  });
+
+  it('keeps 29 February when stepping into a leap year is not involved', () => {
+    expect(sameDayLastYear('2029-02-28')).toBe('2028-02-28');
   });
 });
 
