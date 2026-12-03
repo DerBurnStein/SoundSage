@@ -6,13 +6,14 @@ import { parseRange } from '@/lib/range';
 import {
   getSpotifyConnection,
   getTopTracks,
+  getTopAlbums,
   getRecentlyAddedTracks,
 } from '@/lib/page-data';
 import type { TimeRange } from '@/types';
 
 import { TabIndex, type TabIndexItem } from '@/components/TabIndex';
 import { ViewHeader } from '@/components/ViewHeader';
-import { TrackRankList } from '@/components/lists/RankList';
+import { TrackRankList, AlbumRankList } from '@/components/lists/RankList';
 import {
   SignInPrompt,
   ConnectSpotifyPrompt,
@@ -86,7 +87,10 @@ export default async function TracksPage({ searchParams }: PageProps) {
 
   // ─── Index ─────────────────────────────────────────────────────────────────
   const parsedRange = parseRange(searchParams.range);
-  const top = await getTopTracks(session.userId, parsedRange, 8);
+  const [top, albums] = await Promise.all([
+    getTopTracks(session.userId, parsedRange, 8),
+    getTopAlbums(session.userId, parsedRange, 6),
+  ]);
   const indexItems: [TabIndexItem, TabIndexItem, TabIndexItem, TabIndexItem] = [
     { kanji: '一', label: 'Most played · last 4 weeks', href: '/tracks?view=4w' },
     { kanji: '二', label: 'Most played · 6 months',     href: '/tracks?view=6m' },
@@ -104,6 +108,11 @@ export default async function TracksPage({ searchParams }: PageProps) {
         title="Most-played tracks"
         kicker={`Top 八 — ${RANGE_LABELS[parsedRange.range]}`}
         items={top.tracks}
+      />
+      <AlbumRankList
+        title="Most-played albums"
+        kicker={`Top 六 — ${RANGE_LABELS[parsedRange.range]}`}
+        items={albums}
       />
     </>
   );

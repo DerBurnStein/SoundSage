@@ -19,6 +19,8 @@ export interface OnboardingState {
   choice: string | null;
   spotifyConnected: boolean;
   hasSyntheticData: boolean;
+  /** True once real history has been imported; estimates are then off the table. */
+  hasImportedHistory: boolean;
   /** False when Last.fm is refusing this app's key; the import tab is hidden. */
   lastfmAvailable: boolean;
 }
@@ -33,7 +35,7 @@ export async function GET(): Promise<NextResponse<OnboardingState>> {
   if (error) return error as NextResponse<OnboardingState>;
   const { userId } = session;
 
-  const [user, spotify, syntheticCount, lastfm] = await Promise.all([
+  const [user, spotify, syntheticCount, lastfm, imported] = await Promise.all([
     db.user.findUnique({
       where: { id: userId },
       select: { onboardingCompletedAt: true, onboardingChoice: true },
@@ -41,6 +43,10 @@ export async function GET(): Promise<NextResponse<OnboardingState>> {
     db.spotifyAccount.findUnique({ where: { userId }, select: { userId: true } }),
     db.listeningEvent.count({ where: { userId, source: 'synthetic' } }),
     lastFmAvailable().catch(() => false),
+    db.listeningEvent.findFirst({
+      where: { userId, source: { in: ['extended_history', 'lastfm_import'] } },
+      select: { id: true },
+    }),
   ]);
 
   return NextResponse.json({
@@ -48,6 +54,7 @@ export async function GET(): Promise<NextResponse<OnboardingState>> {
     choice: user?.onboardingChoice ?? null,
     spotifyConnected: spotify != null,
     hasSyntheticData: syntheticCount > 0,
+    hasImportedHistory: imported != null,
     lastfmAvailable: lastfm,
   });
 }

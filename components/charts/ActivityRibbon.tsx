@@ -379,7 +379,17 @@ export function ActivityRibbon({ data, grain, loading }: ActivityRibbonProps) {
         {/* On phones the chart keeps a readable width and scrolls sideways
             instead of shrinking to a thumbnail. */}
         <div className="chart-scroll chart-scroll--recent">
-        <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: 'block' }}>
+        <svg
+          viewBox={`0 0 ${W} ${H}`}
+          width="100%"
+          style={{ display: 'block' }}
+          role="img"
+          aria-label={
+            peakBucket
+              ? `Bar chart of listening per ${grain}, ${count} bars. The peak is ${primaryLabel(peakBucket, grain)}: ${fmtMins(peakBucket.mins)} across ${peakBucket.plays} plays.`
+              : `Bar chart of listening per ${grain}.`
+          }
+        >
           <defs>
             {/* Clip plot contents to the inner chart area so bars sliding
                 past the left edge during a grow/shrink tween stay hidden

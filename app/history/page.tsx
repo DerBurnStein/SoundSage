@@ -101,6 +101,7 @@ export default async function HistoryPage({ searchParams }: PageProps) {
           <RecentStream
             events={events}
             live={view === 'today'}
+            liveSince={view === 'today' ? win.from.toISOString() : undefined}
             timeFormat={view === 'today' ? 'relative' : view === 'yesterday' ? 'clock' : 'day-clock'}
             timeZone={tz}
             standalone

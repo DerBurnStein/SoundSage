@@ -22,6 +22,22 @@ export async function POST(): Promise<NextResponse> {
 
   const { userId } = session;
 
+  // An estimate is a stand-in for history we don't have. Once the real
+  // history has been imported, generating one would mix guesses into it.
+  const imported = await db.listeningEvent.findFirst({
+    where: { userId, source: { in: ['extended_history', 'lastfm_import'] } },
+    select: { id: true },
+  });
+  if (imported) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: 'Your real listening history is already imported, so there is nothing to estimate.',
+      },
+      { status: 409 }
+    );
+  }
+
   try {
     const result = await generateSyntheticHistory(userId);
 

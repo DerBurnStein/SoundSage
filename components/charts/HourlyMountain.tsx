@@ -266,6 +266,8 @@ export function HourlyMountain({ data, loading }: HourlyMountainProps) {
         ref={svgRef}
         viewBox={`0 0 ${W} ${H}`}
         width="100%"
+        role="img"
+        aria-label={`Listening by hour of the day, drawn as a mountain range. The peak is ${hourLabel(peakHr)} with ${Math.round(series[peakHr]!.plays)} plays.`}
         onMouseMove={handleMove}
         onMouseLeave={() => setHover(null)}
         style={{ display: 'block', cursor: 'crosshair' }}

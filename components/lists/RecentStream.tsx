@@ -42,6 +42,12 @@ interface RecentStreamProps {
   title?:      React.ReactNode;
   /** Render as a full-width page section rather than one side of a split. */
   standalone?: boolean;
+  /**
+   * For a live list that covers a fixed window (the "today" view): the
+   * window's start. Live refreshes then ask only for plays since then, so
+   * the list can't fill up with yesterday's plays on a quiet day.
+   */
+  liveSince?: string;
 }
 
 const ENTER_OFFSET   = 40;   // px the new row starts above its slot
@@ -49,7 +55,7 @@ const FLIP_DURATION  = 520;  // ms — sliding down + new row dropping in
 const ENTER_EASING   = 'cubic-bezier(0.22, 1, 0.36, 1)';
 
 export function RecentStream({
-  events, loading, live, timeFormat = 'relative', timeZone, kicker, title, standalone,
+  events, loading, live, timeFormat = 'relative', timeZone, kicker, title, standalone, liveSince,
 }: RecentStreamProps) {
   if (loading || (!events.length && !live)) {
     return (
@@ -63,7 +69,7 @@ export function RecentStream({
 
   const shared = { timeFormat, timeZone, kicker, title, standalone };
   return live ? (
-    <LiveRecentStream initial={events} {...shared} />
+    <LiveRecentStream initial={events} since={liveSince} {...shared} />
   ) : (
     <RecentStreamShell events={events} {...shared} />
   );
@@ -79,10 +85,15 @@ interface SharedProps {
   standalone?: boolean;
 }
 
-function LiveRecentStream({ initial, ...shared }: { initial: RecentEvent[] } & SharedProps) {
+function LiveRecentStream({
+  initial,
+  since,
+  ...shared
+}: { initial: RecentEvent[]; since?: string } & SharedProps) {
   const { status } = useSession();
   const { reduceMotion } = useTheme();
-  const cap = Math.max(initial.length, 12);
+  // An open-ended stream keeps its length; a bounded window shows all of it.
+  const cap = since ? 500 : Math.max(initial.length, 12);
 
   // Polling: every 30s while focused, plus refetch on focus. The query
   // key matches the one SyncCard / SettingsButton refetch after a manual
@@ -91,9 +102,13 @@ function LiveRecentStream({ initial, ...shared }: { initial: RecentEvent[] } & S
   // `initial` already serves as the "before first fetch" content, so we
   // just gate the live data swap on `live` being defined.
   const { data: live } = useQuery<RecentHistoryResponse>({
-    queryKey: ['recent-history'],
+    // The window is part of the key so the overview's short stream and a
+    // "today" list don't overwrite each other's cache entry. Invalidating
+    // ['recent-history'] still refreshes both.
+    queryKey: ['recent-history', since ?? 'latest', cap],
     queryFn: async () => {
-      const r = await fetch(`/api/history/recent?limit=${cap}`, { cache: 'no-store' });
+      const qs = `limit=${cap}` + (since ? `&since=${encodeURIComponent(since)}` : '');
+      const r = await fetch(`/api/history/recent?${qs}`, { cache: 'no-store' });
       if (!r.ok) throw new Error('recent fetch failed');
       return (await r.json()) as RecentHistoryResponse;
     },

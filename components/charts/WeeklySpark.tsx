@@ -496,6 +496,8 @@ export function WeeklySpark({ data, loading }: WeeklySparkProps) {
           ref={svgRef}
           viewBox={`0 0 ${W} ${H}`}
           width="100%"
+          role="img"
+          aria-label={`Listening time per week over ${weekCount} weeks: ${fmtMins(total)} in total, ${fmtMins(avg)} a week on average, peaking at ${fmtMins(Math.round(peakPt.v))} in the week of ${shortDate(peakPt.date)}.`}
           onMouseMove={handleMove}
           onMouseLeave={() => setHover(null)}
           style={{ display: 'block', cursor: 'crosshair' }}

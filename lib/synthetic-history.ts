@@ -569,7 +569,8 @@ function generateEvents(
   lifecycles: TrackLifecycle[],
   fp: Fingerprint,
   tz: string,
-  now: Date
+  /** Nothing is generated after this instant (now, or where real data starts). */
+  until: Date
 ): PlannedEvent[] {
   const events: PlannedEvent[] = [];
 
@@ -633,9 +634,10 @@ function generateEvents(
         wallClockToUTC(day.date.y, day.date.m, day.date.d, hour, tz).getTime() +
           Math.floor(Math.random() * 3_600_000)
       );
-      // Today's later hours haven't happened yet. Dropping them (rather
-      // than moving them earlier) keeps today's shape honest.
-      if (playedAt.getTime() > now.getTime()) continue;
+      // Later hours haven't happened yet, or are already covered by real
+      // plays. Dropping them (rather than moving them earlier) keeps the
+      // last day's shape honest.
+      if (playedAt.getTime() > until.getTime()) continue;
 
       events.push({
         trackId: track.trackId,
@@ -976,6 +978,17 @@ export async function generateSyntheticHistory(userId: string): Promise<Syntheti
 
   const now = new Date();
 
+  // The estimate only covers time before the real record begins. Plays the
+  // sync has already recorded (usually the day or so before connecting)
+  // would otherwise be counted twice — once for real, once estimated.
+  const earliestReal = await db.listeningEvent.findFirst({
+    where: { userId, source: { not: 'synthetic' } },
+    orderBy: { playedAt: 'asc' },
+    select: { playedAt: true },
+  });
+  const until =
+    earliestReal && earliestReal.playedAt.getTime() < now.getTime() ? earliestReal.playedAt : now;
+
   // Layer 1: per-day intensity model.
   const intensities = generateDailyIntensities(now, observedDailyRate, fingerprint, tz);
 
@@ -983,7 +996,7 @@ export async function generateSyntheticHistory(userId: string): Promise<Syntheti
   const lifecycles = buildLifecycles(pool);
 
   // Layer 3: sample tracks per day according to lifecycle weights.
-  const events = generateEvents(intensities, lifecycles, fingerprint, tz, now);
+  const events = generateEvents(intensities, lifecycles, fingerprint, tz, until);
 
   // Persist in chunks.
   let inserted = 0;

@@ -8,6 +8,7 @@ import {
   pad2, fmtMs, cleanTrackName, cleanAlbumName,
 } from '../primitives';
 import type { TopTrack, TopArtist } from '../../types';
+import type { TopAlbum } from '@/lib/page-data';
 
 // ─────────────────────────────────────────────────────
 // Track list
@@ -121,6 +122,48 @@ export function ArtistRankList({ title, kicker, items, seeAllHref }: ArtistListP
           </RankRow>
         );
       })}
+    </RankListShell>
+  );
+}
+
+// ─────────────────────────────────────────────────────
+// Album list
+// ─────────────────────────────────────────────────────
+interface AlbumListProps {
+  title:    string;
+  kicker:   string;
+  items:    TopAlbum[];
+}
+export function AlbumRankList({ title, kicker, items }: AlbumListProps) {
+  // Unlike tracks and artists, albums can legitimately be absent (a
+  // listener who only plays singles), so the section simply steps aside.
+  if (!items.length) return null;
+  const max = Math.max(...items.map(i => i.plays), 1);
+  return (
+    <RankListShell title={title} kicker={kicker}>
+      {items.map((it, i) => (
+        <RankRow
+          key={i}
+          rank={i}
+          plays={it.plays}
+          max={max}
+          art={<Artwork src={it.imageUrl} size={48} fallback="盤" />}
+          detail={it.totalMs > 0 ? fmtMs(it.totalMs) : undefined}
+        >
+          <div className="rank-row-title">
+            <SpotifyLink kind="album" id={it.id} label={cleanAlbumName(it.name)}>
+              {cleanAlbumName(it.name)}
+            </SpotifyLink>
+          </div>
+          <div className="rank-row-byline">
+            by <em style={{ fontFamily: 'var(--font-mincho)', fontSize: 13 }}>{it.artist}</em>
+            {' · '}
+            <Mono style={{ fontSize: 11 }}>
+              {it.uniqueTracks} {it.uniqueTracks === 1 ? 'track' : 'tracks'} played
+            </Mono>
+          </div>
+        </RankRow>
+      ))}
     </RankListShell>
   );
 }

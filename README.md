@@ -13,7 +13,7 @@ SoundSage records what you've been listening to on Spotify and renders the patte
   - **Overview** (washi cream / vermilion) — lede with change against the previous period, KPIs, daily/hourly/genre charts, top tracks + artists with artwork, streaks and records
   - **History** (Hokusai blue / gold) — a year calendar (one square per day), a page for any single day, today / yesterday / week views
   - **Patterns** (sakura rose / plum) — weekday-vs-weekend split, time-of-day ratios, seasonal genre shifts, audio-feature mood clusters
-  - **Tracks** (kraft paper / torii red) — full track rankings, multiple time windows, recently-added
+  - **Tracks** (kraft paper / torii red) — full track rankings, most-played albums, multiple time windows, recently-added
   - **Artists** (gold leaf / lacquer black) — artist rankings, discovery trail, genres orbited
 - **Real-time NowPlaying widget** — polls Spotify's `currently-playing` and *promotes* track-end transitions into `ListeningEvent` rows immediately, closing the 30-90s lag in Spotify's `recently-played` indexer
 - **First-login onboarding** — pick how to populate the dashboard:

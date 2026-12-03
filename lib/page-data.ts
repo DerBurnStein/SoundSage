@@ -786,10 +786,17 @@ export async function getHistoryCounts(
 export async function getRecentHistory(
   userId: string,
   cursor: Date | null,
-  limit: number
+  limit: number,
+  /** Only plays at or after this instant (e.g. the start of today). */
+  since: Date | null = null
 ): Promise<RecentHistoryResponse> {
   const rows = await db.listeningEvent.findMany({
-    where: { userId, ...(cursor ? { playedAt: { lt: cursor } } : {}) },
+    where: {
+      userId,
+      ...(cursor || since
+        ? { playedAt: { ...(cursor ? { lt: cursor } : {}), ...(since ? { gte: since } : {}) } }
+        : {}),
+    },
     orderBy: { playedAt: 'desc' },
     take: limit + 1,
     select: { id: true, trackId: true, playedAt: true },
@@ -1432,4 +1439,77 @@ export async function hasEstimatedPlays(userId: string): Promise<boolean> {
     });
     return { yes: found != null };
   }).then((v) => v.yes);
+}
+
+// ─── Top albums ──────────────────────────────────────────────────────────────
+
+export interface TopAlbum {
+  /** Spotify album id when known; otherwise a name-derived key. */
+  id:           string;
+  name:         string;
+  artist:       string;
+  imageUrl:     string | null;
+  plays:        number;
+  uniqueTracks: number;
+  totalMs:      number;
+}
+
+/**
+ * Most-played albums in the window. An "album" here needs at least two of
+ * its tracks played — otherwise the list is just the singles chart again.
+ */
+export async function getTopAlbums(
+  userId: string,
+  parsedRange: ParsedRange,
+  limit: number
+): Promise<TopAlbum[]> {
+  const { range, from, to } = parsedRange;
+  return cached<TopAlbum[]>(
+    `stats:${userId}:topAlbums:${range}:${limit}`,
+    rangeTtl(range),
+    async () => {
+      const rows = await db.$queryRawUnsafe<
+        {
+          album_key: string;
+          album_id: string | null;
+          album_name: string;
+          artist_name: string | null;
+          image_url: string | null;
+          plays: number;
+          unique_tracks: number;
+          total_ms: number | null;
+        }[]
+      >(
+        `SELECT COALESCE(NULLIF(t."albumId", ''), 'name:' || lower(t."albumName")) AS album_key,
+                MAX(NULLIF(t."albumId", '')) AS album_id,
+                MAX(t."albumName") AS album_name,
+                MODE() WITHIN GROUP (ORDER BY t."artistNames"[1]) AS artist_name,
+                MAX(NULLIF(t."imageUrl", '')) AS image_url,
+                COUNT(*)::int AS plays,
+                COUNT(DISTINCT e."trackId")::int AS unique_tracks,
+                COALESCE(SUM(COALESCE(e."msPlayed", t."durationMs", 0)), 0)::bigint AS total_ms
+         FROM listening_events e
+         JOIN tracks t ON t.id = e."trackId"
+         WHERE e."userId" = $1 AND e."playedAt" >= $2 AND e."playedAt" < $3
+           AND t."albumName" IS NOT NULL AND t."albumName" <> ''
+         GROUP BY album_key
+         HAVING COUNT(DISTINCT e."trackId") >= 2
+         ORDER BY plays DESC, album_key
+         LIMIT $4`,
+        userId,
+        from,
+        to,
+        limit
+      );
+      return rows.map((r) => ({
+        id: r.album_id ?? r.album_key,
+        name: r.album_name,
+        artist: r.artist_name ?? 'Unknown artist',
+        imageUrl: r.image_url,
+        plays: r.plays,
+        uniqueTracks: r.unique_tracks,
+        totalMs: Number(r.total_ms ?? 0),
+      }));
+    }
+  );
 }

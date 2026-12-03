@@ -108,14 +108,18 @@ export function OnboardingModal() {
 
   if (isLoading || !data || !shouldShow) return null;
 
+  // With real history imported there is nothing left to estimate, so that
+  // option steps aside and the ZIP tab (for a newer export) leads.
   const tabs: { id: Tab; label: string; sub: string }[] = [
-    { id: 'synthetic', label: 'Estimate', sub: 'Instant' },
+    ...(data.hasImportedHistory
+      ? []
+      : [{ id: 'synthetic' as const, label: 'Estimate', sub: 'Instant' }]),
     { id: 'esh', label: 'Spotify ZIP', sub: 'Most accurate' },
     ...(data.lastfmAvailable
       ? [{ id: 'lastfm' as const, label: 'Last.fm', sub: 'If you scrobble' }]
       : []),
   ];
-  const activeTab: Tab = tabs.some((t) => t.id === tab) ? tab : 'synthetic';
+  const activeTab: Tab = tabs.some((t) => t.id === tab) ? tab : tabs[0]!.id;
 
   return (
     <div
@@ -166,9 +170,9 @@ export function OnboardingModal() {
         </h2>
 
         <p style={{ fontSize: 13, lineHeight: 1.55, color: 'var(--muted)', marginBottom: 16 }}>
-          Spotify only shares your last fifty or so plays with apps like this
-          one, so most charts start out thin and fill in as you listen. Pick
-          how you’d like to give them a head start.
+          {data.hasImportedHistory
+            ? 'Your Spotify history is imported. Uploading a newer export adds whatever has been played since — plays already on record are skipped.'
+            : 'Spotify only shares your last fifty or so plays with apps like this one, so most charts start out thin and fill in as you listen. Pick how you’d like to give them a head start.'}
         </p>
 
         <div
