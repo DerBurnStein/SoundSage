@@ -1,5 +1,6 @@
 export const dynamic = 'force-dynamic';
 
+import type { Metadata } from 'next';
 import { auth } from '@/lib/auth';
 import { parseRange } from '@/lib/range';
 import { resolveUserTimezone } from '@/lib/timezone';
@@ -17,12 +18,14 @@ import { TabIndex, type TabIndexItem } from '@/components/TabIndex';
 import { ViewHeader } from '@/components/ViewHeader';
 import { ArtistRankList } from '@/components/lists/RankList';
 import { GenreBar } from '@/components/charts/GenreBar';
-import { Caps, Display, Mono, pad2 } from '@/components/primitives';
+import { Artwork, Caps, Display, Mono, SpotifyLink, pad2 } from '@/components/primitives';
 import {
   SignInPrompt,
   ConnectSpotifyPrompt,
 } from '@/components/EmptyState';
 import { SignInButton } from '@/components/SignInButton';
+
+export const metadata: Metadata = { title: 'Artists' };
 
 const ARTIST_VIEWS = ['top50', 'new-month', 'genres', 'discovery'] as const;
 type ArtistView = (typeof ARTIST_VIEWS)[number];
@@ -82,6 +85,7 @@ export default async function ArtistsPage({ searchParams }: PageProps) {
 }
 
 async function renderArtistView(userId: string, view: ArtistView) {
+  const tz = await resolveUserTimezone(userId, null);
   switch (view) {
     case 'top50': {
       const top = await getTopArtists(userId, parseRange('all'), 50);
@@ -102,7 +106,6 @@ async function renderArtistView(userId: string, view: ArtistView) {
       );
     }
     case 'new-month': {
-      const tz = await resolveUserTimezone(userId, null);
       const entries = await getNewArtistsThisMonth(userId, tz, 50);
       return (
         <>
@@ -112,7 +115,7 @@ async function renderArtistView(userId: string, view: ArtistView) {
             title="New this month"
             subtitle={`${entries.length.toLocaleString()} fresh names entered the rotation.`}
           />
-          <DiscoveryList items={entries} secondaryLabel="first heard" emptyMessage="No new artists yet this month." />
+          <DiscoveryList items={entries} timeZone={tz} secondaryLabel="first heard" emptyMessage="No new artists yet this month." />
         </>
       );
     }
@@ -126,7 +129,7 @@ async function renderArtistView(userId: string, view: ArtistView) {
             title="Discovery trail"
             subtitle="The order you met them, latest first."
           />
-          <DiscoveryList items={entries} secondaryLabel="first heard" emptyMessage="No discoveries logged yet." />
+          <DiscoveryList items={entries} timeZone={tz} secondaryLabel="first heard" emptyMessage="No discoveries logged yet." />
         </>
       );
     }
@@ -150,11 +153,13 @@ async function renderArtistView(userId: string, view: ArtistView) {
 // ─── Local list component for discovery / new-month views ────────────────────
 
 function DiscoveryList({
-  items, secondaryLabel, emptyMessage,
+  items, secondaryLabel, emptyMessage, timeZone,
 }: {
   items:          DiscoveryEntry[];
   secondaryLabel: string;
   emptyMessage:   string;
+  /** The listener's timezone — "first heard" is a day on their calendar. */
+  timeZone:       string;
 }) {
   if (items.length === 0) {
     return (
@@ -174,66 +179,53 @@ function DiscoveryList({
   }
   return (
     <section style={{ padding: '24px 28px', borderBottom: '1px solid var(--rule)' }}>
-      <div style={{ maxWidth: 1100, margin: '0 auto' }}>
+      <div style={{ maxWidth: 1380, margin: '0 auto' }}>
         <div style={{ marginBottom: 16 }}>
           <Caps>{secondaryLabel.toUpperCase()}</Caps>
         </div>
-        {items.map((it, i) => (
-          <div
-            key={it.id}
-            style={{
-              display: 'grid',
-              gridTemplateColumns: '36px 1fr auto',
-              alignItems: 'center',
-              gap: 16,
-              padding: '14px 0',
-              borderBottom: '1px solid var(--rule)',
-            }}
-          >
-            <Display
-              size={28}
-              weight={400}
-              style={{ color: i === 0 ? 'var(--ember)' : 'var(--ink)', lineHeight: 1 }}
-            >
-              {pad2(i + 1)}
-            </Display>
-            <div style={{ minWidth: 0 }}>
-              <div
-                style={{
-                  fontFamily: 'var(--font-serif)',
-                  fontSize: 18,
-                  fontWeight: 500,
-                  color: 'var(--ink)',
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                }}
+        <ol style={{ listStyle: 'none' }}>
+          {items.map((it, i) => (
+            <li key={it.id} className="list-row rank-row">
+              <Display
+                size={28}
+                weight={400}
+                className="rank-row-num"
+                style={{ color: i === 0 ? 'var(--ember)' : 'var(--accent)', lineHeight: 1 }}
               >
-                {it.name}
+                {pad2(i + 1)}
+              </Display>
+              <Artwork src={it.imageUrl} size={48} round fallback={it.name.charAt(0).toUpperCase() || '師'} />
+              <div style={{ minWidth: 0 }}>
+                <div className="rank-row-title">
+                  <SpotifyLink kind="artist" id={it.id} label={it.name}>
+                    {it.name}
+                  </SpotifyLink>
+                </div>
+                <div className="rank-row-byline">
+                  {it.genres.slice(0, 2).join(' · ') || ' '}
+                </div>
               </div>
-              <div style={{ fontFamily: 'var(--font-sans)', fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
-                {it.genres.slice(0, 2).join(' · ')}
+              <div style={{ textAlign: 'right', minWidth: 96 }}>
+                <Mono style={{ fontSize: 13, color: 'var(--ink)' }}>
+                  {formatDate(it.firstHeardAt, timeZone)}
+                </Mono>
+                <div style={{ fontFamily: 'var(--font-mono)', fontSize: 9, color: 'var(--dim)', letterSpacing: '0.05em', marginTop: 2 }}>
+                  {it.plays.toLocaleString()} {it.plays === 1 ? 'PLAY' : 'PLAYS'} SINCE
+                </div>
               </div>
-            </div>
-            <div style={{ textAlign: 'right', minWidth: 120 }}>
-              <Mono style={{ fontSize: 13, color: 'var(--ink)' }}>
-                {formatDate(it.firstHeardAt)}
-              </Mono>
-              <div style={{ fontFamily: 'var(--font-mono)', fontSize: 9, color: 'var(--dim)', letterSpacing: '0.05em', marginTop: 2 }}>
-                {it.plays.toLocaleString()} PLAYS
-              </div>
-            </div>
-          </div>
-        ))}
+            </li>
+          ))}
+        </ol>
       </div>
     </section>
   );
 }
 
-function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  });
+function formatDate(iso: string, timeZone: string): string {
+  const options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', year: 'numeric' };
+  try {
+    return new Date(iso).toLocaleDateString('en-US', { ...options, timeZone });
+  } catch {
+    return new Date(iso).toLocaleDateString('en-US', { ...options, timeZone: 'UTC' });
+  }
 }

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/session';
 import { ensureFreshToken } from '@/lib/spotify-tokens';
+import { demoNowPlaying } from '@/lib/demo';
 
 // Lightweight shape — strips most of Spotify's verbose response. Used by
 // the masthead NowPlaying widget which polls every ~10s while a user is
@@ -43,6 +44,26 @@ const NOT_PLAYING: NowPlayingResponse = { playing: false };
 export async function GET(): Promise<NextResponse<NowPlayingResponse>> {
   const { session, error } = await requireAuth({ allowDemo: true });
   if (error) return error as NextResponse<NowPlayingResponse>;
+
+  // The demo listener has no Spotify account; what they have on comes from
+  // the same generator that writes their history, so the widget and the
+  // "recently played" stream always agree.
+  if (session.demo) {
+    const current = demoNowPlaying();
+    if (!current) return NextResponse.json(NOT_PLAYING);
+    const { track, progressMs } = current;
+    return NextResponse.json({
+      playing: true,
+      track: {
+        id: track.id,
+        name: track.n,
+        artists: track.a.map((id, i) => ({ id, name: track.an[i] ?? '' })),
+        album: { name: track.al, imageUrl: track.img },
+        durationMs: track.d,
+      },
+      progressMs,
+    });
+  }
 
   let accessToken: string;
   try {

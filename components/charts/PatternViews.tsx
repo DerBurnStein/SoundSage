@@ -198,7 +198,7 @@ export function WeekdayWeekendChart({
                     {DOW_LABELS[d.day]}
                   </div>
                   <Mono style={{ fontSize: 10, color: 'var(--dim)', display: 'block', marginTop: 2 }}>
-                    {d.plays.toLocaleString()} plays
+                    {d.plays.toLocaleString('en-US')} plays
                   </Mono>
                 </div>
               </div>
@@ -230,7 +230,7 @@ function FocusReadout({
   return (
     <span style={{ fontFamily: 'var(--font-serif)', fontSize: 14, color: 'var(--ink)' }}>
       <em>{DOW_LABELS[day.day]}</em>{' · '}
-      <Mono style={{ fontSize: 13 }}>{day.plays.toLocaleString()}</Mono>{' plays · '}
+      <Mono style={{ fontSize: 13 }}>{day.plays.toLocaleString('en-US')}</Mono>{' plays · '}
       <Mono style={{ fontSize: 13 }}>{(shareOfGroup * 100).toFixed(1)}%</Mono>{' of '}
       {isWeekend ? 'weekend' : 'weekday'} plays
     </span>
@@ -276,7 +276,7 @@ function SplitCell({
       </div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 8 }}>
         <Mono style={{ fontSize: 11, opacity: 0.85 }}>
-          {plays.toLocaleString()} plays
+          {plays.toLocaleString('en-US')} plays
         </Mono>
         <Mono style={{ fontSize: 11, opacity: 0.85 }}>
           ~{avgMins}m / day
@@ -351,7 +351,7 @@ export function TimeOfDayChart({ morning, midday, evening, night, total }: TimeO
             <>
               <em style={{ color: focused.color }}>{focused.label}</em>{' '}
               <span style={{ color: 'var(--muted)', fontFamily: 'var(--font-mincho)', fontStyle: 'italic' }}>·</span>{' '}
-              <Mono style={{ fontSize: 18 }}>{focusedCount.toLocaleString()}</Mono>{' plays'}
+              <Mono style={{ fontSize: 18 }}>{focusedCount.toLocaleString('en-US')}</Mono>{' plays'}
               <span style={{ color: 'var(--dim)' }}>{' · '}{(focusedShare * 100).toFixed(1)}% of period</span>
             </>
           ) : (
@@ -456,7 +456,7 @@ export function TimeOfDayChart({ morning, midday, evening, night, total }: TimeO
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
                   <Mono style={{ fontSize: 14, color: 'var(--ink)', fontWeight: 500 }}>
-                    {c.toLocaleString()}
+                    {c.toLocaleString('en-US')}
                   </Mono>
                   <Mono style={{ fontSize: 11, color: 'var(--muted)' }}>
                     {(share * 100).toFixed(1)}%
@@ -807,12 +807,12 @@ export function MoodCloudChart({ points }: MoodCloudProps) {
                 <>
                   <em>{cleanTrackName(focused.name)}</em>{' '}
                   <span style={{ color: 'var(--muted)' }}>·</span>{' '}
-                  <Mono style={{ fontSize: 16 }}>{focused.plays.toLocaleString()} plays</Mono>
+                  <Mono style={{ fontSize: 16 }}>{focused.plays.toLocaleString('en-US')} plays</Mono>
                   <span style={{ color: focusedQ.color }}>{' · '}{labelFor(focused.quadrant)}</span>
                 </>
               ) : (
                 <>
-                  {points.length.toLocaleString()} tracks across the energy &amp; valence plane
+                  {points.length.toLocaleString('en-US')} tracks across the energy &amp; valence plane
                 </>
               )}
             </h3>
@@ -888,15 +888,19 @@ export function MoodCloudChart({ points }: MoodCloudProps) {
             );
           })}
 
-          {/* Axis annotations */}
+          {/* Axis annotations. The energy labels run up the left edge —
+              set horizontally they were wider than the margin and the
+              first word was cut off. */}
           <text
-            x={PAD - 12} y={PAD + 8}
+            x={PAD - 12} y={PAD}
+            transform={`rotate(-90 ${PAD - 12} ${PAD})`}
             textAnchor="end" fontFamily="var(--font-mono)" fontSize="10"
             fill="var(--dim)" letterSpacing="0.08em" pointerEvents="none"
           >HIGH ENERGY</text>
           <text
             x={PAD - 12} y={PAD + innerH}
-            textAnchor="end" fontFamily="var(--font-mono)" fontSize="10"
+            transform={`rotate(-90 ${PAD - 12} ${PAD + innerH})`}
+            textAnchor="start" fontFamily="var(--font-mono)" fontSize="10"
             fill="var(--dim)" letterSpacing="0.08em" pointerEvents="none"
           >LOW ENERGY</text>
           <text

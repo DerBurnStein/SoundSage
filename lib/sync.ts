@@ -260,28 +260,26 @@ export async function incrementalSync(
     await activity(userId, '⚠', `metadata upsert failed (non-fatal): ${String(err).slice(0, 60)}`);
     logger.warn({ userId, err: String(err) }, 'Metadata upsert failed (non-fatal)');
   }
-  // Genre backfill is the long-tail piece — keep it fire-and-forget.
-  import('./artist-backfill')
-    .then(({ backfillArtistGenresForUser }) => backfillArtistGenresForUser(userId))
-    .catch((err) =>
-      logger.warn({ userId, err: String(err) }, 'Genre backfill failed (non-critical)')
-    );
+  // Genres, portraits and artwork for anything new are picked up by the
+  // enrichment batches (lib/enrichment.ts), which run inside requests.
+  // Kicking them off here as background work used to stall: Cloud Run stops
+  // giving the container CPU as soon as the response is sent.
 
   // Append to Redis sync log (last 5 entries per user)
   appendSyncLog(userId, inserted, newCursor).catch(() => undefined);
 
   // Refine msPlayed for this user's recently-played events using the
   // gap-to-next-play heuristic. The previously-most-recent event now has a
-  // "next" event so its ms_played can be inferred properly. Fire-and-forget.
-  import('./infer-msplayed')
+  // "next" event so its ms_played can be inferred properly. One SQL
+  // statement, so it is simply awaited.
+  await import('./infer-msplayed')
     .then(({ inferMsPlayedForUser }) => inferMsPlayedForUser(userId))
     .catch((err) =>
       logger.warn({ userId, err: String(err) }, 'msPlayed inference failed (non-critical)')
     );
 
   // Invalidate cached stats for this user — they now have new events to count.
-  // Fire-and-forget; cache misses are cheap and a slow Redis shouldn't block.
-  invalidatePrefix(`stats:${userId}:`).catch(() => undefined);
+  await invalidatePrefix(`stats:${userId}:`).catch(() => undefined);
 
   await syncStage(userId, 'finalize', 'Refreshing caches');
   await activity(userId, '→', 'invalidating stats cache + scheduling background jobs');

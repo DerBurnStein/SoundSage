@@ -25,7 +25,7 @@ import { useTheme } from './ThemeProvider';
 // Settings → Number format.
 function intStr(n: number, grouped: boolean): string {
   return grouped
-    ? Math.round(n).toLocaleString()
+    ? Math.round(n).toLocaleString('en-US')
     : String(Math.round(n));
 }
 

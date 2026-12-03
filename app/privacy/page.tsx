@@ -7,10 +7,10 @@
 import { LegalPage, Section } from '@/components/LegalPage';
 
 export const metadata = {
-  title: 'Privacy Policy — SoundSage',
+  title: 'Privacy Policy',
 };
 
-const LAST_UPDATED = '2026-05-03';
+const LAST_UPDATED = '2026-12-02';
 
 export default function PrivacyPage() {
   return (
@@ -42,9 +42,23 @@ export default function PrivacyPage() {
             every track play we read from Spotify&apos;s
             <em> recently played</em> and <em>currently playing</em> APIs —
             track ID, played-at timestamp, and minimal track metadata
-            (name, artist, album, duration).
+            (name, artist, album, duration),
+          </li>
+          <li>
+            your top tracks and artists as Spotify ranks them, used to fill
+            the charts until enough of your own history has accumulated.
           </li>
         </ul>
+        <p>
+          If you upload your Spotify Extended Streaming History, we store
+          the plays it contains (track, artist, album, time, and how long
+          each was played). The file itself is read once and not kept.
+        </p>
+        <p>
+          We also store the timezone your browser reports, so that
+          &ldquo;today&rdquo; and the hours on your charts match your own
+          clock.
+        </p>
         <p>
           We do not collect your password, your contacts, your location,
           or anything you have not explicitly granted via Google or
@@ -99,6 +113,12 @@ export default function PrivacyPage() {
             trace, and your user ID. They do not include your tokens or
             your play history.
           </li>
+          <li>
+            <strong>MusicBrainz and Deezer</strong> — to label artists
+            with genres, we look artists up by name in these public music
+            catalogues. Only the artist&apos;s name is sent — never
+            anything that identifies you or says who was listening.
+          </li>
         </ul>
       </Section>
 
@@ -127,17 +147,21 @@ export default function PrivacyPage() {
             every recorded play, every session. There is no undo.
           </li>
           <li>
-            <strong>Export</strong> — coming soon. In the meantime, email
-            the address below for a one-off data export.
+            <strong>Export</strong> — Settings → Download my history. A
+            spreadsheet-ready file of every play we hold for you, produced
+            on the spot.
           </li>
         </ul>
       </Section>
 
       <Section heading="Cookies">
         <p>
-          We set one cookie: an HTTP-only, SameSite=Lax session cookie
-          for keeping you signed in. We do not set advertising or
-          analytics cookies.
+          We set an HTTP-only, SameSite=Lax session cookie to keep you
+          signed in, plus short-lived cookies during the Google sign-in
+          itself. If you open the demo, one more cookie remembers that
+          you are browsing the sample data. Display preferences (theme,
+          density) are kept in your browser&apos;s local storage and never
+          sent to us. We do not set advertising or analytics cookies.
         </p>
       </Section>
 

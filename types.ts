@@ -72,7 +72,12 @@ export interface GenreStats {
 
 /** GET /api/stats/weekly (12-week sparkline) */
 export interface WeeklySpark {
-  weeks: number[];           // 12 elements, mins per week
+  weeks: number[];           // minutes per week, oldest first, ending with the current week
+  /**
+   * Start (Monday) of each week, parallel to `weeks`: the listener's local
+   * calendar date written as a UTC instant. Read it back in UTC.
+   */
+  starts?: string[];
 }
 
 /** GET /api/tracks/top */
@@ -118,6 +123,8 @@ export interface TopArtistsResponse {
 export interface RecentEvent {
   id:       string;
   playedAt: string;
+  /** How long the play lasted, when known (day and week views only). */
+  msPlayed?: number | null;
   track: {
     id:      string;
     name:    string;

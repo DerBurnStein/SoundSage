@@ -21,7 +21,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useSession } from 'next-auth/react';
-import { Caps, cleanTrackName } from '../primitives';
+import { Caps, Artwork, SpotifyLink, cleanTrackName } from '../primitives';
 import { useTheme } from '../ThemeProvider';
 import type { RecentEvent, RecentHistoryResponse } from '../../types';
 
@@ -30,13 +30,33 @@ interface RecentStreamProps {
   loading?: boolean;
   /** When true, polls /api/history/recent and animates new arrivals in. */
   live?:    boolean;
+  /**
+   * How each play's time is written. 'relative' ("12m ago") suits a live
+   * stream; 'clock' ("9:41 PM") suits a fixed day or week.
+   */
+  timeFormat?: 'relative' | 'clock' | 'day-clock';
+  /** IANA timezone for 'clock' times — the listener's, not the server's. */
+  timeZone?:   string;
+  /** Overrides the default "Stream — recently played" heading. */
+  kicker?:     string;
+  title?:      React.ReactNode;
+  /** Render as a full-width page section rather than one side of a split. */
+  standalone?: boolean;
+  /**
+   * For a live list that covers a fixed window (the "today" view): the
+   * window's start. Live refreshes then ask only for plays since then, so
+   * the list can't fill up with yesterday's plays on a quiet day.
+   */
+  liveSince?: string;
 }
 
 const ENTER_OFFSET   = 40;   // px the new row starts above its slot
 const FLIP_DURATION  = 520;  // ms — sliding down + new row dropping in
 const ENTER_EASING   = 'cubic-bezier(0.22, 1, 0.36, 1)';
 
-export function RecentStream({ events, loading, live }: RecentStreamProps) {
+export function RecentStream({
+  events, loading, live, timeFormat = 'relative', timeZone, kicker, title, standalone, liveSince,
+}: RecentStreamProps) {
   if (loading || (!events.length && !live)) {
     return (
       <div style={{ padding: '24px 28px', borderRight: '1px solid var(--rule)', borderBottom: '1px solid var(--rule)' }}>
@@ -47,19 +67,33 @@ export function RecentStream({ events, loading, live }: RecentStreamProps) {
     );
   }
 
+  const shared = { timeFormat, timeZone, kicker, title, standalone };
   return live ? (
-    <LiveRecentStream initial={events} />
+    <LiveRecentStream initial={events} since={liveSince} {...shared} />
   ) : (
-    <RecentStreamShell events={events} />
+    <RecentStreamShell events={events} {...shared} />
   );
 }
 
 // ─── Live wrapper ────────────────────────────────────────────────────────────
 
-function LiveRecentStream({ initial }: { initial: RecentEvent[] }) {
+interface SharedProps {
+  timeFormat: 'relative' | 'clock' | 'day-clock';
+  timeZone?:  string;
+  kicker?:    string;
+  title?:     React.ReactNode;
+  standalone?: boolean;
+}
+
+function LiveRecentStream({
+  initial,
+  since,
+  ...shared
+}: { initial: RecentEvent[]; since?: string } & SharedProps) {
   const { status } = useSession();
   const { reduceMotion } = useTheme();
-  const cap = Math.max(initial.length, 12);
+  // An open-ended stream keeps its length; a bounded window shows all of it.
+  const cap = since ? 500 : Math.max(initial.length, 12);
 
   // Polling: every 30s while focused, plus refetch on focus. The query
   // key matches the one SyncCard / SettingsButton refetch after a manual
@@ -68,9 +102,13 @@ function LiveRecentStream({ initial }: { initial: RecentEvent[] }) {
   // `initial` already serves as the "before first fetch" content, so we
   // just gate the live data swap on `live` being defined.
   const { data: live } = useQuery<RecentHistoryResponse>({
-    queryKey: ['recent-history'],
+    // The window is part of the key so the overview's short stream and a
+    // "today" list don't overwrite each other's cache entry. Invalidating
+    // ['recent-history'] still refreshes both.
+    queryKey: ['recent-history', since ?? 'latest', cap],
     queryFn: async () => {
-      const r = await fetch(`/api/history/recent?limit=${cap}`, { cache: 'no-store' });
+      const qs = `limit=${cap}` + (since ? `&since=${encodeURIComponent(since)}` : '');
+      const r = await fetch(`/api/history/recent?${qs}`, { cache: 'no-store' });
       if (!r.ok) throw new Error('recent fetch failed');
       return (await r.json()) as RecentHistoryResponse;
     },
@@ -95,18 +133,19 @@ function LiveRecentStream({ initial }: { initial: RecentEvent[] }) {
     <RecentStreamShell
       events={events}
       animateInsert={!reduceMotion}
+      {...shared}
     />
   );
 }
 
 // ─── Presentational shell + FLIP ─────────────────────────────────────────────
 
-interface ShellProps {
+interface ShellProps extends SharedProps {
   events:         RecentEvent[];
   animateInsert?: boolean;
 }
 
-function RecentStreamShell({ events, animateInsert }: ShellProps) {
+function RecentStreamShell({ events, animateInsert, timeFormat, timeZone, kicker, title, standalone }: ShellProps) {
   const listRef = useRef<HTMLDivElement>(null);
   // Map<event.id, top-px-relative-to-list>. Captures each row's previous
   // y position so we can apply a FLIP transform when the next render
@@ -171,11 +210,15 @@ function RecentStreamShell({ events, animateInsert }: ShellProps) {
   }, [events, animateInsert]);
 
   return (
-    <div style={{ padding: '24px 28px', borderRight: '1px solid var(--rule)', borderBottom: '1px solid var(--rule)' }}>
+    <section
+      className={standalone ? undefined : 'stream-pane'}
+      style={{ padding: '24px 28px', borderBottom: '1px solid var(--rule)' }}
+    >
+     <div style={standalone ? { maxWidth: 1000, margin: '0 auto' } : undefined}>
       <div style={{ marginBottom: 16 }}>
-        <Caps>Stream — recently played</Caps>
+        <Caps>{kicker ?? 'Stream — recently played'}</Caps>
         <h3 style={{ fontFamily: 'var(--font-serif)', fontWeight: 400, fontSize: 22, marginTop: 6, letterSpacing: '-0.01em' }}>
-          The last <em>moments</em>
+          {title ?? <>The last <em>moments</em></>}
         </h3>
       </div>
 
@@ -203,8 +246,8 @@ function RecentStreamShell({ events, animateInsert }: ShellProps) {
             key={ev.id}
             data-event-id={ev.id}
             style={{
-              display: 'grid', gridTemplateColumns: '24px 1fr auto',
-              alignItems: 'center', gap: 12, padding: '8px 0',
+              display: 'grid', gridTemplateColumns: '24px 36px minmax(0, 1fr) auto',
+              alignItems: 'center', gap: 12, padding: '7px 0',
               willChange: animateInsert ? 'transform, opacity' : undefined,
             }}
           >
@@ -214,23 +257,61 @@ function RecentStreamShell({ events, animateInsert }: ShellProps) {
               borderRadius: '50%', position: 'relative', zIndex: 1,
               boxShadow: '0 0 0 3px var(--paper)',
             }} />
+            <Artwork src={ev.track.album.imageUrl} size={36} fallback="曲" />
             <div style={{ minWidth: 0 }}>
               <div style={{
                 fontFamily: 'var(--font-serif)', fontSize: 15, fontWeight: 500,
                 color: 'var(--ink)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-              }}>{cleanTrackName(ev.track.name)}</div>
-              <div style={{ fontFamily: 'var(--font-sans)', fontSize: 11, color: 'var(--muted)' }}>
+              }}>
+                <SpotifyLink kind="track" id={ev.track.id} label={cleanTrackName(ev.track.name)}>
+                  {cleanTrackName(ev.track.name)}
+                </SpotifyLink>
+              </div>
+              <div style={{ fontFamily: 'var(--font-sans)', fontSize: 11, color: 'var(--muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                 <em style={{ fontFamily: 'var(--font-mincho)', fontSize: 12 }}>
                   {ev.track.artists.map((a) => a.name).join(', ')}
                 </em>
               </div>
             </div>
-            <RelTime iso={ev.playedAt} />
+            {timeFormat !== 'relative' ? (
+              <ClockTime iso={ev.playedAt} timeZone={timeZone} withDay={timeFormat === 'day-clock'} />
+            ) : (
+              <RelTime iso={ev.playedAt} />
+            )}
           </div>
         ))}
       </div>
-    </div>
+     </div>
+    </section>
   );
+}
+
+const TIME_STYLE: React.CSSProperties = {
+  fontFamily: 'var(--font-mono)',
+  fontVariantNumeric: 'tabular-nums',
+  fontSize: 10,
+  color: 'var(--dim)',
+  letterSpacing: '0.05em',
+  whiteSpace: 'nowrap',
+};
+
+/**
+ * Wall-clock time of a play ("9:41 PM"), in the listener's timezone. The
+ * zone is passed explicitly so server and browser render the same text.
+ */
+function ClockTime({ iso, timeZone, withDay }: { iso: string; timeZone?: string; withDay?: boolean }) {
+  const options: Intl.DateTimeFormatOptions = {
+    ...(withDay ? { weekday: 'short' } : {}),
+    hour: 'numeric',
+    minute: '2-digit',
+  };
+  let text: string;
+  try {
+    text = new Date(iso).toLocaleString('en-US', { ...options, timeZone });
+  } catch {
+    text = new Date(iso).toLocaleString('en-US', { ...options, timeZone: 'UTC' });
+  }
+  return <time dateTime={iso} style={TIME_STYLE}>{text}</time>;
 }
 
 /**
@@ -246,7 +327,8 @@ function RelTime({ iso }: { iso: string }) {
   useEffect(() => {
     const compute = () => {
       const diff = Date.now() - new Date(iso).getTime();
-      const mins = Math.floor(diff / 60_000);
+      // A play stamped a little ahead of this device's clock is still "now".
+      const mins = Math.max(0, Math.floor(diff / 60_000));
       if (mins < 1)   return 'just now';
       if (mins < 60)  return `${mins}m ago`;
       const hrs = Math.floor(mins / 60);
@@ -259,18 +341,8 @@ function RelTime({ iso }: { iso: string }) {
   }, [iso]);
 
   return (
-    <span
-      suppressHydrationWarning
-      style={{
-        fontFamily: 'var(--font-mono)',
-        fontVariantNumeric: 'tabular-nums',
-        fontSize: 10,
-        color: 'var(--dim)',
-        letterSpacing: '0.05em',
-        whiteSpace: 'nowrap',
-      }}
-    >
+    <time dateTime={iso} suppressHydrationWarning style={TIME_STYLE}>
       {text}
-    </span>
+    </time>
   );
 }

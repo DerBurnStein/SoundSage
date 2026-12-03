@@ -305,6 +305,7 @@ export function ActivityRibbon({ data, grain, loading }: ActivityRibbonProps) {
     >
       <div style={{ maxWidth: 1380, margin: '0 auto' }}>
         <div
+          className="chart-head"
           style={{
             display: 'flex',
             justifyContent: 'space-between',
@@ -313,7 +314,9 @@ export function ActivityRibbon({ data, grain, loading }: ActivityRibbonProps) {
           }}
         >
           <div>
-            <Caps>Fig. 一 — Daily listening</Caps>
+            <Caps>
+              Fig. 一 — {grain === 'week' ? 'Weekly' : grain === 'month' ? 'Monthly' : grain === 'hour' ? 'Hourly' : 'Daily'} listening
+            </Caps>
             <h3
               style={{
                 fontFamily: 'var(--font-serif)',
@@ -327,7 +330,7 @@ export function ActivityRibbon({ data, grain, loading }: ActivityRibbonProps) {
               {heading.replace(primaryLabel(peakBucket!, grain), '').trim()}
             </h3>
           </div>
-          <div style={{ textAlign: 'right', minWidth: 140 }}>
+          <div className="chart-head-aside" style={{ textAlign: 'right', minWidth: 140 }}>
             <div
               style={{
                 fontFamily: 'var(--font-serif)',
@@ -365,15 +368,28 @@ export function ActivityRibbon({ data, grain, loading }: ActivityRibbonProps) {
               }}
             >
               {hoveredBucket
-                ? `${hoveredBucket.plays.toLocaleString()} plays`
+                ? `${hoveredBucket.plays.toLocaleString('en-US')} plays`
                 : peakBucket
-                ? `${peakBucket.plays.toLocaleString()} plays`
+                ? `${peakBucket.plays.toLocaleString('en-US')} plays`
                 : ''}
             </div>
           </div>
         </div>
 
-        <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: 'block' }}>
+        {/* On phones the chart keeps a readable width and scrolls sideways
+            instead of shrinking to a thumbnail. */}
+        <div className="chart-scroll chart-scroll--recent">
+        <svg
+          viewBox={`0 0 ${W} ${H}`}
+          width="100%"
+          style={{ display: 'block' }}
+          role="img"
+          aria-label={
+            peakBucket
+              ? `Bar chart of listening per ${grain}, ${count} bars. The peak is ${primaryLabel(peakBucket, grain)}: ${fmtMins(peakBucket.mins)} across ${peakBucket.plays} plays.`
+              : `Bar chart of listening per ${grain}.`
+          }
+        >
           <defs>
             {/* Clip plot contents to the inner chart area so bars sliding
                 past the left edge during a grow/shrink tween stay hidden
@@ -387,7 +403,7 @@ export function ActivityRibbon({ data, grain, loading }: ActivityRibbonProps) {
               labels render normally even while bars slide past). */}
           {[0, 0.5, 1].map((t) => {
             const y = PAD_T + (1 - t) * INNER_H;
-            const v = Math.round(t * max);
+            const v = axisLabel(t * max);
             return (
               <g key={t}>
                 <line
@@ -478,7 +494,7 @@ export function ActivityRibbon({ data, grain, loading }: ActivityRibbonProps) {
                         fontSize="11"
                         fill="var(--ember)"
                       >
-                        peak — {d.mins}m
+                        peak — {fmtMins(d.mins)}
                       </text>
                     </g>
                   )}
@@ -515,6 +531,7 @@ export function ActivityRibbon({ data, grain, loading }: ActivityRibbonProps) {
             })}
           </g>
         </svg>
+        </div>
       </div>
     </div>
   );
@@ -522,30 +539,44 @@ export function ActivityRibbon({ data, grain, loading }: ActivityRibbonProps) {
 
 // ─── Label formatting per grain ───────────────────────────────────────────────
 
+// Bucket timestamps are the listener's local midnight written as if it
+// were UTC (that's what date_trunc on a zone-shifted timestamp yields).
+// They must therefore be read back in UTC. Reading them in the browser's
+// zone — as this used to — shifted every label a day early for anyone
+// west of Greenwich: Saturday's bar was captioned "Fri".
 function formatLabel(
   b: ActivityBucket,
   grain: 'hour' | 'day' | 'week' | 'month'
 ): { primary: string; secondary?: string } {
   const d = new Date(b.t);
+  const utc = { timeZone: 'UTC' } as const;
   switch (grain) {
     case 'hour':
       return { primary: hourLabel(d.getUTCHours()) };
     case 'day':
       return {
-        primary: d.toLocaleDateString('en-US', { weekday: 'short' }),
-        secondary: String(d.getDate()),
+        primary: d.toLocaleDateString('en-US', { weekday: 'short', ...utc }),
+        secondary: String(d.getUTCDate()),
       };
     case 'week':
       return {
-        primary: d.toLocaleDateString('en-US', { month: 'short' }),
-        secondary: String(d.getDate()),
+        primary: d.toLocaleDateString('en-US', { month: 'short', ...utc }),
+        secondary: String(d.getUTCDate()),
       };
     case 'month':
       return {
-        primary: d.toLocaleDateString('en-US', { month: 'short' }),
-        secondary: `'${String(d.getFullYear()).slice(2)}`,
+        primary: d.toLocaleDateString('en-US', { month: 'short', ...utc }),
+        secondary: `'${String(d.getUTCFullYear()).slice(2)}`,
       };
   }
+}
+
+/** Y-axis tick: minutes below an hour, whole hours above. */
+function axisLabel(mins: number): string {
+  const m = Math.round(mins);
+  if (m < 60) return `${m}m`;
+  const h = m / 60;
+  return `${h >= 10 ? Math.round(h) : Math.round(h * 10) / 10}h`;
 }
 
 function primaryLabel(b: ActivityBucket, grain: 'hour' | 'day' | 'week' | 'month'): string {

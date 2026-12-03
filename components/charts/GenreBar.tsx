@@ -8,22 +8,39 @@ import { useState } from 'react';
 import { Caps, Mono } from '../primitives';
 import type { GenreStat } from '../../types';
 
-// Genre → CSS variable mapping. Extend as needed.
-const GENRE_COLORS: Record<string, string> = {
-  indie:     'var(--moss)',
-  'r&b':     'var(--ember)',
-  folk:      'var(--gold)',
-  classic:   'var(--plum)',
-  ambient:   'var(--sky)',
-  classical: 'var(--plum)',
-  pop:       'var(--ember)',
-  rock:      'var(--moss-2)',
-  electronic:'var(--sky)',
-  other:     'var(--dim)',
-};
+// Segments are coloured by rank, not by name. The old name → colour table
+// only knew ten words ("indie", "rock", "pop"…), so real genre vocabularies
+// ("art rock", "neo soul", "city pop") all fell through to the same grey
+// and the bar rendered as one flat slab. Ranking through the tab's own
+// pigments keeps every segment distinct and on-palette in all five themes;
+// the second pass repeats the hues as lighter tints.
+const PIGMENTS = ['--ink', '--ember', '--sky', '--moss', '--gold', '--plum'];
 
-function genreColor(name: string): string {
-  return GENRE_COLORS[name.toLowerCase()] ?? 'var(--dim)';
+function segmentColor(index: number, name: string): string {
+  if (name === 'other') return 'var(--paper-3)';
+  const pigment = PIGMENTS[index % PIGMENTS.length]!;
+  const pass = Math.floor(index / PIGMENTS.length);
+  if (pass === 0) return `var(${pigment})`;
+  const strength = pass === 1 ? 62 : 38;
+  return `color-mix(in srgb, var(${pigment}) ${strength}%, var(--paper))`;
+}
+
+/** Light tints and the "other" slab need dark labels; saturated ones, paper. */
+function labelColor(index: number, name: string): string {
+  if (name === 'other') return 'var(--ink)';
+  return Math.floor(index / PIGMENTS.length) >= 2 ? 'var(--ink)' : 'var(--paper)';
+}
+
+/** An honest one-line reading of how concentrated the listening is. */
+function headline(top: GenreStat | undefined): React.ReactNode {
+  if (!top) return '—';
+  const name = <em>{top.name.toLowerCase()}</em>;
+  const share = top.share;
+  if (share >= 0.5)  return <>Mostly {name}, with company</>;
+  if (share >= 0.3)  return <>About a third {name}, the rest a mosaic</>;
+  if (share >= 0.2)  return <>A quarter {name}, the rest a mosaic</>;
+  if (share >= 0.12) return <>{name} leads a varied field</>;
+  return <>A wide spread, {name} just ahead</>;
 }
 
 interface GenreBarProps {
@@ -36,47 +53,51 @@ export function GenreBar({ data, loading }: GenreBarProps) {
 
   if (loading) {
     return (
-      <div style={{ padding: '24px 28px', borderRight: '1px solid var(--rule)', borderBottom: '1px solid var(--rule)' }}>
+      <div style={{ padding: '24px 28px', borderBottom: '1px solid var(--rule)' }}>
         <div style={{ height: 56, background: 'var(--paper-2)' }} />
       </div>
     );
   }
   if (!data.length) {
     return (
-      <div style={{ padding: '24px 28px', borderRight: '1px solid var(--rule)', borderBottom: '1px solid var(--rule)' }}>
-        <div style={{ marginBottom: 14 }}>
-          <Caps>Fig. 三 — Genre composition</Caps>
-        </div>
-        <div
-          style={{
-            padding: '32px 24px',
-            textAlign: 'center',
-            border: '1px dashed var(--rule)',
-          }}
-        >
-          <p
+      <section style={{ padding: '24px 28px', borderBottom: '1px solid var(--rule)' }}>
+        <div style={{ maxWidth: 1200, margin: '0 auto' }}>
+          <div style={{ marginBottom: 14 }}>
+            <Caps>Fig. 三 — Genre composition</Caps>
+          </div>
+          <div
             style={{
-              fontFamily: 'var(--font-mincho)',
-              fontStyle: 'italic',
-              fontSize: 16,
-              color: 'var(--muted)',
-              lineHeight: 1.55,
+              padding: '32px 24px',
+              textAlign: 'center',
+              border: '1px dashed var(--rule)',
             }}
           >
-            No genre signal yet — artist genres haven't been backfilled for this window.
-          </p>
+            <p
+              style={{
+                fontFamily: 'var(--font-mincho)',
+                fontStyle: 'italic',
+                fontSize: 16,
+                color: 'var(--muted)',
+                lineHeight: 1.55,
+              }}
+            >
+              Genres are still being gathered for the artists in this window —
+              they’ll appear here on their own in a few minutes.
+            </p>
+          </div>
         </div>
-      </div>
+      </section>
     );
   }
 
   const focused = hover != null ? data[hover] : null;
-  const topGenre = data[0]?.name ?? '—';
+  // The leading genre for the headline is the largest named one, never the
+  // "other" bucket.
+  const top = data.find((g) => g.name !== 'other');
 
   return (
-    <div style={{
+    <section style={{
       padding: '24px 28px',
-      borderRight: '1px solid var(--rule)',
       borderBottom: '1px solid var(--rule)',
     }}>
     <div style={{ maxWidth: 1200, margin: '0 auto' }}>
@@ -92,27 +113,37 @@ export function GenreBar({ data, loading }: GenreBarProps) {
         }}>
           {focused ? (
             <>
-              <em>{focused.name}</em>
+              <em>{focused.name === 'other' ? 'everything else' : focused.name}</em>
               <span style={{ color: 'var(--muted)', fontFamily: 'var(--font-mincho)', fontStyle: 'italic' }}>
                 {' · '}
               </span>
-              <Mono style={{ fontSize: 16 }}>{focused.plays.toLocaleString()} plays</Mono>
+              <Mono style={{ fontSize: 16 }}>{focused.plays.toLocaleString('en-US')} plays</Mono>
               <span style={{ color: 'var(--dim)' }}>
                 {' · '}
                 {(focused.share * 100).toFixed(1)}% of period
               </span>
             </>
           ) : (
-            <>One third <em>{topGenre.toLowerCase()}</em>, the rest a mosaic</>
+            headline(top)
           )}
         </h3>
       </div>
 
       {/* Stacked bar */}
-      <div style={{ display: 'flex', height: 60, width: '100%', border: '1px solid var(--rule)' }}>
+      <div
+        role="img"
+        aria-label={
+          'Genre shares: ' +
+          data
+            .slice(0, 6)
+            .map((g) => `${g.name === 'other' ? 'everything else' : g.name} ${(g.share * 100).toFixed(0)}%`)
+            .join(', ')
+        }
+        style={{ display: 'flex', height: 60, width: '100%', border: '1px solid var(--rule)' }}
+      >
         {data.map((g, i) => {
           const pct   = (g.share * 100).toFixed(1);
-          const color = genreColor(g.name);
+          const color = segmentColor(i, g.name);
           const isHv  = hover === i;
           return (
             <div key={g.name}
@@ -130,11 +161,11 @@ export function GenreBar({ data, loading }: GenreBarProps) {
                 transition: 'opacity 0.15s, outline 0.15s, width 500ms cubic-bezier(0.22, 1, 0.36, 1)',
               }}
             >
-              {g.share >= 0.10 && (
+              {g.share >= 0.08 && (
                 <span style={{
                   position: 'absolute', left: 8, bottom: 6,
                   fontFamily: 'var(--font-mono)', fontSize: 10,
-                  color: 'var(--paper)', letterSpacing: '0.05em',
+                  color: labelColor(i, g.name), letterSpacing: '0.05em',
                   pointerEvents: 'none',
                 }}>{pct}%</span>
               )}
@@ -161,22 +192,31 @@ export function GenreBar({ data, loading }: GenreBarProps) {
                 cursor: 'default',
                 opacity: hover == null || isHv ? 1 : 0.6,
                 transition: 'opacity 0.15s',
+                minWidth: 0,
               }}
             >
-              <span style={{ width: 10, height: 10, background: genreColor(g.name), display: 'inline-block', flexShrink: 0 }} />
+              <span style={{
+                width: 10, height: 10, background: segmentColor(i, g.name),
+                border: g.name === 'other' ? '1px solid var(--rule)' : 'none',
+                display: 'inline-block', flexShrink: 0,
+              }} />
               <span style={{
                 fontFamily: 'var(--font-serif)',
                 fontSize: 16,
-                color: isHv ? 'var(--ink)' : 'var(--ink)',
+                color: 'var(--ink)',
                 flex: 1,
-                fontWeight: isHv ? 600 : 400,
-              }}>{g.name}</span>
+                minWidth: 0,
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                fontWeight: isHv ? 700 : 400,
+              }}>{g.name === 'other' ? 'everything else' : g.name}</span>
               <Mono style={{ fontSize: 11, color: 'var(--muted)' }}>{(g.share * 100).toFixed(0)}%</Mono>
             </div>
           );
         })}
       </div>
     </div>
-    </div>
+    </section>
   );
 }

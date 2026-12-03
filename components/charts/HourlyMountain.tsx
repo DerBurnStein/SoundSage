@@ -183,6 +183,7 @@ export function HourlyMountain({ data, loading }: HourlyMountainProps) {
     >
     <div style={{ maxWidth: 1380, margin: '0 auto' }}>
       <div
+        className="chart-head"
         style={{
           display: 'flex',
           justifyContent: 'space-between',
@@ -216,7 +217,7 @@ export function HourlyMountain({ data, loading }: HourlyMountainProps) {
             <em>the mountains of your day</em>
           </h3>
         </div>
-        <div style={{ textAlign: 'right' }}>
+        <div className="chart-head-aside" style={{ textAlign: 'right' }}>
           <div
             style={{
               fontFamily: 'var(--font-serif)',
@@ -258,10 +259,15 @@ export function HourlyMountain({ data, loading }: HourlyMountainProps) {
         </div>
       </div>
 
+      {/* On phones the chart keeps a readable width and scrolls sideways
+          instead of shrinking to a thumbnail. */}
+      <div className="chart-scroll">
       <svg
         ref={svgRef}
         viewBox={`0 0 ${W} ${H}`}
         width="100%"
+        role="img"
+        aria-label={`Listening by hour of the day, drawn as a mountain range. The peak is ${hourLabel(peakHr)} with ${Math.round(series[peakHr]!.plays)} plays.`}
         onMouseMove={handleMove}
         onMouseLeave={() => setHover(null)}
         style={{ display: 'block', cursor: 'crosshair' }}
@@ -466,6 +472,7 @@ export function HourlyMountain({ data, loading }: HourlyMountainProps) {
           ))}
         </g>
       </svg>
+      </div>
     </div>
     </div>
   );

@@ -1,4 +1,5 @@
 import { db } from './db';
+import { invalidatePrefix } from './cache';
 
 const VALID_TZ_CACHE = new Map<string, boolean>();
 
@@ -9,45 +10,57 @@ const VALID_TZ_CACHE = new Map<string, boolean>();
 export function isValidTimezone(tz: string): boolean {
   const cached = VALID_TZ_CACHE.get(tz);
   if (cached !== undefined) return cached;
+  let ok: boolean;
   try {
     new Intl.DateTimeFormat('en', { timeZone: tz });
-    VALID_TZ_CACHE.set(tz, true);
-    return true;
+    ok = tz.length <= 64;
   } catch {
-    VALID_TZ_CACHE.set(tz, false);
-    return false;
+    ok = false;
   }
+  VALID_TZ_CACHE.set(tz, ok);
+  return ok;
 }
 
 /**
- * Returns the user's stored timezone, falling back to UTC.
+ * The timezone a user's days, weeks and hours are measured in. Falls back
+ * to UTC for accounts whose browser hasn't reported one yet.
  *
- * If the caller passes a `clientTz` (typically from
- * `Intl.DateTimeFormat().resolvedOptions().timeZone` on the browser) and the
- * stored value is the default 'UTC', we persist the upgrade. This is the
- * "lazy timezone capture" pattern called out in PHASES.md §4.1.
+ * `clientTz` is accepted for API routes that receive `?tz=`; a valid value
+ * that differs from the stored one is saved (see `setUserTimezone`).
  */
 export async function resolveUserTimezone(
   userId: string,
   clientTz?: string | null
 ): Promise<string> {
+  if (clientTz && isValidTimezone(clientTz)) {
+    const { timezone } = await setUserTimezone(userId, clientTz);
+    return timezone;
+  }
+  const user = await db.user.findUnique({
+    where: { id: userId },
+    select: { timezone: true },
+  });
+  return user?.timezone ?? 'UTC';
+}
+
+/**
+ * Records the timezone the user's browser is in. Every "today", "this
+ * week" and hour-of-day figure is computed in it, so a change drops the
+ * user's cached stats.
+ */
+export async function setUserTimezone(
+  userId: string,
+  tz: string
+): Promise<{ timezone: string; changed: boolean }> {
   const user = await db.user.findUnique({
     where: { id: userId },
     select: { timezone: true },
   });
   const stored = user?.timezone ?? 'UTC';
-
-  if (
-    clientTz &&
-    isValidTimezone(clientTz) &&
-    stored === 'UTC' &&
-    clientTz !== 'UTC'
-  ) {
-    await db.user
-      .update({ where: { id: userId }, data: { timezone: clientTz } })
-      .catch(() => undefined);
-    return clientTz;
+  if (!user || !isValidTimezone(tz) || tz === stored) {
+    return { timezone: stored, changed: false };
   }
-
-  return stored;
+  await db.user.update({ where: { id: userId }, data: { timezone: tz } });
+  await invalidatePrefix(`stats:${userId}:`);
+  return { timezone: tz, changed: true };
 }

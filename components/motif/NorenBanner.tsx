@@ -27,8 +27,8 @@ export function NorenBanner({ kanji, title, subtitle }: NorenBannerProps) {
 
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 24, position: 'relative' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 18 }}>
-          <div style={{
-            width: 56, height: 56, border: '2px solid var(--paper)',
+          <div aria-hidden="true" style={{
+            width: 56, height: 56, border: '2px solid var(--paper)', flexShrink: 0,
             display: 'flex', alignItems: 'center', justifyContent: 'center',
             fontFamily: 'var(--font-mincho)', fontSize: 30, fontWeight: 700,
           }}>{kanji}</div>
@@ -36,14 +36,15 @@ export function NorenBanner({ kanji, title, subtitle }: NorenBannerProps) {
             <div style={{ fontFamily: 'var(--font-mono)', fontSize: 10, letterSpacing: '0.3em', textTransform: 'uppercase', opacity: 0.75 }}>
               {subtitle}
             </div>
-            <div style={{ fontFamily: 'var(--font-mincho)', fontSize: 36, fontWeight: 600, letterSpacing: '-0.01em', marginTop: 4 }}>
+            {/* The page's one <h1>: every tab below Overview opens with this banner. */}
+            <h1 className="noren-title" style={{ fontFamily: 'var(--font-mincho)', fontSize: 36, fontWeight: 700, letterSpacing: '-0.01em', marginTop: 4, lineHeight: 1.15 }}>
               {title}
-            </div>
+            </h1>
           </div>
         </div>
 
         {/* Mon (family crest) */}
-        <svg width="64" height="64" viewBox="0 0 64 64" style={{ flexShrink: 0 }}>
+        <svg className="noren-crest" aria-hidden="true" width="64" height="64" viewBox="0 0 64 64" style={{ flexShrink: 0 }}>
           <circle cx="32" cy="32" r="30" fill="none" stroke="var(--paper)" strokeWidth="1.5" />
           <circle cx="32" cy="32" r="22" fill="none" stroke="var(--paper)" strokeWidth="1" opacity="0.6" />
           {Array.from({ length: 8 }).map((_, i) => (

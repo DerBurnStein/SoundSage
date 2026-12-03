@@ -3,7 +3,7 @@
 // number on the left, plus an optional `aside` slot (e.g. a "highlights"
 // panel) that flexes to fill the remaining width on wide screens.
 
-import { Caps, Display, Mono, fmtMins } from './primitives';
+import { Artwork, Caps, Display, Mono, fmtMins } from './primitives';
 
 interface LedeProps {
   /** "PLAYS" / "MINUTES" / etc */
@@ -13,6 +13,8 @@ interface LedeProps {
   value: React.ReactNode;
   /** Sub-line under the value, set in serif */
   subtitle: React.ReactNode;
+  /** Small line under the subtitle — e.g. change against the previous period. */
+  note?: React.ReactNode;
   /** Right-rail readout — small mono text. Rendered above `aside`. */
   readout?: string;
   /** Optional right-side content — fills the white space next to the
@@ -22,7 +24,7 @@ interface LedeProps {
   loading?: boolean;
 }
 
-export function Lede({ eyebrow, value, subtitle, readout, aside, loading }: LedeProps) {
+export function Lede({ eyebrow, value, subtitle, note, readout, aside, loading }: LedeProps) {
   if (loading) return <LedeSkeleton />;
 
   return (
@@ -82,6 +84,19 @@ export function Lede({ eyebrow, value, subtitle, readout, aside, loading }: Lede
           >
             {subtitle}
           </p>
+          {note && (
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                gap: '8px 14px',
+                marginTop: 12,
+              }}
+            >
+              {note}
+            </div>
+          )}
         </div>
 
         {aside ? (
@@ -153,6 +168,10 @@ export interface LedeHighlight {
   name:     React.ReactNode;
   /** Optional secondary line in italic mincho */
   byline?:  string;
+  /** Optional cover / portrait shown beside the name. */
+  imageUrl?: string | null;
+  /** Circular crop for the image (artists). */
+  roundImage?: boolean;
   /** Numeric stat. Accepts a pre-formatted string or any React node
    *  (e.g. a `<TweenNumber>` so the digits roll on range changes). */
   stat:     React.ReactNode;
@@ -195,36 +214,42 @@ export function LedeHighlights({ items }: LedeHighlightsProps) {
           }}
         >
           <Caps>{it.kicker}</Caps>
-          <div
-            style={{
-              fontFamily: 'var(--font-serif)',
-              fontSize: 20,
-              fontWeight: 500,
-              letterSpacing: '-0.01em',
-              color: 'var(--ink)',
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              marginTop: 6,
-            }}
-          >
-            {it.name}
-          </div>
-          {it.byline && (
-            <div
-              style={{
-                fontFamily: 'var(--font-mincho)',
-                fontStyle: 'italic',
-                fontSize: 13,
-                color: 'var(--muted)',
-                whiteSpace: 'nowrap',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-              }}
-            >
-              {it.byline}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 6, minWidth: 0 }}>
+            {it.imageUrl !== undefined && (
+              <Artwork src={it.imageUrl} size={40} round={it.roundImage} fallback={it.roundImage ? '師' : '曲'} />
+            )}
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div
+                style={{
+                  fontFamily: 'var(--font-serif)',
+                  fontSize: 20,
+                  fontWeight: 500,
+                  letterSpacing: '-0.01em',
+                  color: 'var(--ink)',
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}
+              >
+                {it.name}
+              </div>
+              {it.byline && (
+                <div
+                  style={{
+                    fontFamily: 'var(--font-mincho)',
+                    fontStyle: 'italic',
+                    fontSize: 13,
+                    color: 'var(--muted)',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                  }}
+                >
+                  {it.byline}
+                </div>
+              )}
             </div>
-          )}
+          </div>
 
           {/* Optional inline share bar */}
           {it.share != null && (

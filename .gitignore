@@ -24,3 +24,13 @@ Thumbs.db
 .vs/
 *.suo
 *.user
+
+# TypeScript incremental build cache
+tsconfig.tsbuildinfo
+
+# Local scratch space
+.scratch/
+
+# Playwright output
+test-results/
+playwright-report/

@@ -98,6 +98,8 @@
 import { db } from './db';
 import { spotifyGet, type SpotifyTrackDetails, type SpotifyArtistDetails } from './spotify';
 import { ensureFreshToken } from './spotify-tokens';
+import { wallClockToUTC } from './history-window';
+import { upsertTracks, upsertArtists } from './catalog-write';
 import logger from './logger';
 
 const DAY_MS = 86_400_000;
@@ -128,6 +130,10 @@ const MAX_ARTIST_SHARE = 0.38;  // 38% of total plays
 // summer." Bumped to widen the pool and reduce concentration on top items.
 const ARTISTS_FOR_FILLER = 35;
 const FILLER_TRACKS_PER_ARTIST = 8;
+// Each filler artist costs two catalogue requests (their releases, then one
+// release's tracklist), so the number of distinct artists is bounded to
+// keep generation comfortably inside one request.
+const MAX_FILLER_ARTISTS = 28;
 // Saved/liked songs are the cleanest source of "long-tail tracks the user
 // has actually heard at least once." Pulling 100 of them adds genuine
 // variety to the pool without inventing artists.
@@ -174,7 +180,22 @@ interface RecentItem { played_at: string; }
 interface RecentResponse { items: RecentItem[]; }
 interface TopTracksResp { items: SpotifyTrackDetails[]; }
 interface TopArtistsResp { items: SpotifyArtistDetails[]; }
-interface ArtistTopTracksResp { tracks: SpotifyTrackDetails[]; }
+interface ArtistAlbumsResp {
+  items: { id: string; name: string; album_type: string; total_tracks: number }[];
+}
+interface AlbumResp {
+  id: string;
+  name: string;
+  images: { url: string; width: number; height: number }[];
+  tracks: {
+    items: {
+      id: string;
+      name: string;
+      duration_ms: number;
+      artists: { id: string; name: string }[];
+    }[];
+  };
+}
 interface SavedTracksResp { items: { track: SpotifyTrackDetails }[]; }
 
 // ─── Random helpers ──────────────────────────────────────────────────────────
@@ -204,7 +225,7 @@ function weightedSample(weights: number[]): number {
 
 // ─── Hour + weekday fingerprint from recently-played ────────────────────────
 
-interface Fingerprint {
+export interface Fingerprint {
   hourWeights: number[];   // length 24, sums > 0
   weekdayWeights: number[]; // length 7 (0=Sun)
   weekdayMean: number;
@@ -285,7 +306,33 @@ function genericWeekdayCurve(): number[] {
   return [1.05, 0.92, 0.93, 0.95, 0.97, 1.05, 1.13];
 }
 
-function buildFingerprint(items: RecentItem[]): Fingerprint {
+/** Local hour (0-23) and weekday (0 = Sunday) of an instant in `tz`. */
+function localHourAndDay(instant: Date, tz: string): { hour: number; day: number } {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: tz,
+    hour: 'numeric',
+    hour12: false,
+    weekday: 'short',
+  }).formatToParts(instant);
+  const hour = Number(parts.find((p) => p.type === 'hour')?.value ?? 0) % 24;
+  const wd = parts.find((p) => p.type === 'weekday')?.value ?? 'Sun';
+  const day = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(wd);
+  return { hour, day: day < 0 ? 0 : day };
+}
+
+/** The calendar date it is in `tz` at `instant`. */
+function localDate(instant: Date, tz: string): { y: number; m: number; d: number } {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: tz,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(instant);
+  const get = (k: string) => Number(parts.find((p) => p.type === k)?.value ?? 0);
+  return { y: get('year'), m: get('month'), d: get('day') };
+}
+
+export function buildFingerprint(items: RecentItem[], tz: string): Fingerprint {
   const generic = genericHourCurve();
   const genericDay = genericWeekdayCurve();
 
@@ -297,9 +344,11 @@ function buildFingerprint(items: RecentItem[]): Fingerprint {
   const hourCounts = new Array(24).fill(0);
   const dayCounts = new Array(7).fill(0);
   for (const it of items) {
-    const d = new Date(it.played_at);
-    hourCounts[d.getUTCHours()] += 1;
-    dayCounts[d.getUTCDay()] += 1;
+    // Bucket by the listener's own clock. In UTC a 9pm habit in Chicago
+    // would be filed under 3am and the whole year would inherit the error.
+    const local = localHourAndDay(new Date(it.played_at), tz);
+    hourCounts[local.hour] += 1;
+    dayCounts[local.day] += 1;
   }
 
   // STEP 1 — smooth the raw real fingerprint with a circular gaussian
@@ -334,18 +383,20 @@ function buildFingerprint(items: RecentItem[]): Fingerprint {
 
 // ─── Layer 1: per-day intensity model ────────────────────────────────────────
 
-interface DayIntensity {
-  date: Date;
+export interface DayIntensity {
+  /** Calendar date in the listener's timezone. */
+  date: { y: number; m: number; d: number };
   dayIndex: number; // 0..HISTORY_DAYS-1, 0 = oldest, HISTORY_DAYS-1 = today
   targetPlays: number;
   // Diagnostic flags — useful for logging.
   type: 'normal' | 'quiet' | 'binge' | 'mega';
 }
 
-function generateDailyIntensities(
+export function generateDailyIntensities(
   now: Date,
   baseRate: number,
-  fp: Fingerprint
+  fp: Fingerprint,
+  tz: string
 ): DayIntensity[] {
   const intensities: DayIntensity[] = [];
 
@@ -359,8 +410,18 @@ function generateDailyIntensities(
   const mood = generateMoodWalk(HISTORY_DAYS);
 
   for (let i = 0; i < HISTORY_DAYS; i++) {
-    const date = new Date(now.getTime() - (HISTORY_DAYS - 1 - i) * DAY_MS);
-    const dayOfWeek = date.getUTCDay();
+    // Walk back from today's local date. Going via UTC noon of the local
+    // calendar day sidesteps daylight-saving shifts.
+    const today = localDate(now, tz);
+    const stepped = new Date(
+      Date.UTC(today.y, today.m - 1, today.d, 12) - (HISTORY_DAYS - 1 - i) * DAY_MS
+    );
+    const date = {
+      y: stepped.getUTCFullYear(),
+      m: stepped.getUTCMonth() + 1,
+      d: stepped.getUTCDate(),
+    };
+    const dayOfWeek = stepped.getUTCDay();
 
     // Multipliers — tightened from v3 so the daily cap is a rare event
     // rather than a regular clip. Combined product of "all peak"
@@ -413,7 +474,7 @@ function generateMoodWalk(days: number): number[] {
 
 // ─── Layer 2: per-track lifecycles ──────────────────────────────────────────
 
-interface PooledTrack {
+export interface PooledTrack {
   id: string;
   durationMs: number;
   weight: number; // accumulated rank/range weight
@@ -424,7 +485,7 @@ interface PooledTrack {
   primaryArtistId: string;
 }
 
-interface TrackLifecycle {
+export interface TrackLifecycle {
   trackId: string;
   durationMs: number;
   peakDayIndex: number;
@@ -433,7 +494,7 @@ interface TrackLifecycle {
   primaryArtistId: string;
 }
 
-function buildLifecycles(pool: PooledTrack[]): TrackLifecycle[] {
+export function buildLifecycles(pool: PooledTrack[]): TrackLifecycle[] {
   // Sort by weight descending so the highest-weighted tracks land in the
   // most recent / tightest peaks.
   const sorted = [...pool].sort((a, b) => b.weight - a.weight);
@@ -497,16 +558,19 @@ function buildLifecycles(pool: PooledTrack[]): TrackLifecycle[] {
 
 // ─── Layer 3: per-day track sampling ────────────────────────────────────────
 
-interface PlannedEvent {
+export interface PlannedEvent {
   trackId: string;
   durationMs: number;
   playedAt: Date;
 }
 
-function generateEvents(
+export function generateEvents(
   intensities: DayIntensity[],
   lifecycles: TrackLifecycle[],
-  fp: Fingerprint
+  fp: Fingerprint,
+  tz: string,
+  /** Nothing is generated after this instant (now, or where real data starts). */
+  until: Date
 ): PlannedEvent[] {
   const events: PlannedEvent[] = [];
 
@@ -566,13 +630,14 @@ function generateEvents(
       }
 
       const hour = weightedSample(fp.hourWeights);
-      const playedAt = new Date(day.date);
-      playedAt.setUTCHours(
-        hour,
-        Math.floor(Math.random() * 60),
-        Math.floor(Math.random() * 60),
-        0
+      const playedAt = new Date(
+        wallClockToUTC(day.date.y, day.date.m, day.date.d, hour, tz).getTime() +
+          Math.floor(Math.random() * 3_600_000)
       );
+      // Later hours haven't happened yet, or are already covered by real
+      // plays. Dropping them (rather than moving them earlier) keeps the
+      // last day's shape honest.
+      if (playedAt.getTime() > until.getTime()) continue;
 
       events.push({
         trackId: track.trackId,
@@ -677,12 +742,16 @@ async function buildTrackPool(
     }
   }
 
-  // Artist filler tracks — long-tail pool. Pull each top artist's top-N
-  // tracks from /artists/{id}/top-tracks. Most are NEW to the pool (the
-  // user hadn't ranked them in their top-50 list, but they ARE artist-
-  // favorites they've heard a few times). Critically: assign them as
-  // "filler" so their lifecycle peaks scatter across the full year
-  // rather than clustering with their parent range.
+  // Artist filler tracks — the long tail. For each of the listener's top
+  // artists, take songs from one of their releases. Most are new to the
+  // pool (never ranked in a top-50, but by artists the listener plainly
+  // likes). They are tagged "filler" so their lifecycle peaks scatter
+  // across the whole year instead of clustering with their parent range.
+  //
+  // This used to read /artists/{id}/top-tracks, which Spotify no longer
+  // serves to this app; every call failed quietly and the pool had no long
+  // tail at all. Releases + tracklists are still available.
+  const fillerArtists = new Map<string, { id: string; rank: number; rangeWeight: number }>();
   for (const range of ranges) {
     const artistSnaps = await db.topArtistSnapshot.findMany({
       where: { userId, range },
@@ -704,19 +773,55 @@ async function buildTrackPool(
     }
 
     for (const a of artistList) {
+      const seen = fillerArtists.get(a.id);
+      const rangeWeight = RANGE_WEIGHT[range];
+      // An artist ranked in several ranges keeps their best placement.
+      if (!seen || a.rank / rangeWeight < seen.rank / seen.rangeWeight) {
+        fillerArtists.set(a.id, { id: a.id, rank: a.rank, rangeWeight });
+      }
+    }
+  }
+
+  const fillerQueue = [...fillerArtists.values()]
+    .sort((a, b) => a.rank / a.rangeWeight - b.rank / b.rangeWeight)
+    .slice(0, MAX_FILLER_ARTISTS);
+
+  const FILLER_CONCURRENCY = 4;
+  let fillerCursor = 0;
+  async function fillerWorker(): Promise<void> {
+    while (fillerCursor < fillerQueue.length) {
+      const a = fillerQueue[fillerCursor++]!;
       try {
-        const top = await spotifyGet<ArtistTopTracksResp>(
-          `/artists/${a.id}/top-tracks?market=from_token`,
+        const releases = await spotifyGet<ArtistAlbumsResp>(
+          `/artists/${a.id}/albums?include_groups=album,single&limit=10`,
           accessToken
         );
-        const tracksToAdd = top.tracks.slice(0, FILLER_TRACKS_PER_ARTIST);
+        // Prefer a proper album with a real tracklist; fall back to
+        // whatever the artist has.
+        const pick =
+          releases.items.find((r) => r.album_type === 'album' && r.total_tracks >= 5) ??
+          releases.items.find((r) => r.total_tracks >= 2) ??
+          releases.items[0];
+        if (!pick) continue;
+
+        const album = await spotifyGet<AlbumResp>(`/albums/${pick.id}`, accessToken);
+        const tracksToAdd: SpotifyTrackDetails[] = album.tracks.items
+          .filter((t) => t.id && t.duration_ms >= 60_000)
+          .slice(0, FILLER_TRACKS_PER_ARTIST)
+          .map((t) => ({
+            id: t.id,
+            name: t.name,
+            duration_ms: t.duration_ms,
+            artists: t.artists,
+            album: { id: album.id, name: album.name, images: album.images },
+          }));
         await persistTrackBatch(tracksToAdd);
 
         for (let i = 0; i < tracksToAdd.length; i++) {
-          const t = tracksToAdd[i];
+          const t = tracksToAdd[i]!;
           const artistRankWeight = 1 / Math.pow(a.rank, 0.6);
           const positionWeight = 1 / Math.pow(i + 1, 0.4);
-          const contribution = 0.35 * artistRankWeight * positionWeight * RANGE_WEIGHT[range];
+          const contribution = 0.35 * artistRankWeight * positionWeight * a.rangeWeight;
           const existing = byTrackId.get(t.id);
           if (existing) {
             existing.weight += contribution * 0.4; // partial credit if already ranked
@@ -735,6 +840,7 @@ async function buildTrackPool(
       }
     }
   }
+  await Promise.all(Array.from({ length: FILLER_CONCURRENCY }, fillerWorker));
 
   // Saved tracks (/me/tracks) — long-tail diversity. Songs the user has
   // explicitly liked but may not be in their top-50. Adds variety to the
@@ -785,37 +891,33 @@ async function buildTrackPool(
   return Array.from(byTrackId.values());
 }
 
+/**
+ * Writes a batch of tracks, plus a row for each of their artists so genre
+ * and portrait lookups have somewhere to land.
+ */
 async function persistTrackBatch(tracks: SpotifyTrackDetails[]): Promise<void> {
-  for (const t of tracks) {
-    try {
-      await db.track.upsert({
-        where: { id: t.id },
-        create: {
-          id: t.id,
-          name: t.name,
-          // Always populate artist names — empty arrays cause "Unknown
-          // artist" downstream. Spotify always returns at least one artist
-          // on a successful track lookup.
-          artistNames: t.artists.map((a) => a.name),
-          artistIds: t.artists.map((a) => a.id),
-          albumName: t.album?.name ?? null,
-          albumId: t.album?.id ?? null,
-          imageUrl: t.album?.images?.[0]?.url ?? null,
-          durationMs: t.duration_ms,
-        },
-        update: {
-          name: t.name,
-          artistNames: t.artists.map((a) => a.name),
-          artistIds: t.artists.map((a) => a.id),
-          albumName: t.album?.name ?? null,
-          albumId: t.album?.id ?? null,
-          imageUrl: t.album?.images?.[0]?.url ?? null,
-          durationMs: t.duration_ms,
-        },
-      });
-    } catch (err) {
-      logger.warn({ trackId: t.id, err: String(err) }, 'synth: track upsert failed');
-    }
+  const valid = tracks.filter((t) => t && t.id && Array.isArray(t.artists));
+  if (valid.length === 0) return;
+  try {
+    await upsertTracks(
+      valid.map((t) => ({
+        id: t.id,
+        name: t.name,
+        // Always populate artist names — empty arrays cause "Unknown
+        // artist" downstream.
+        artistNames: t.artists.map((a) => a.name),
+        artistIds: t.artists.map((a) => a.id),
+        albumName: t.album?.name ?? null,
+        albumId: t.album?.id ?? null,
+        imageUrl: t.album?.images?.[0]?.url ?? null,
+        durationMs: t.duration_ms,
+      }))
+    );
+    await upsertArtists(
+      valid.flatMap((t) => t.artists.filter((a) => a.id).map((a) => ({ id: a.id, name: a.name })))
+    );
+  } catch (err) {
+    logger.warn({ count: valid.length, err: String(err) }, 'synth: track batch upsert failed');
   }
 }
 
@@ -851,7 +953,9 @@ export async function generateSyntheticHistory(userId: string): Promise<Syntheti
     logger.warn({ userId, err: String(err) }, 'synth: recently-played fetch failed');
     recent = { items: [] };
   }
-  const fingerprint = buildFingerprint(recent.items);
+  const user = await db.user.findUnique({ where: { id: userId }, select: { timezone: true } });
+  const tz = user?.timezone ?? 'UTC';
+  const fingerprint = buildFingerprint(recent.items, tz);
 
   // Daily-rate calibration. recently-played covers ~24h, so item count is
   // a rough plays-per-day estimate. Floor at BASE_DAILY_RATE_FLOOR.
@@ -874,14 +978,25 @@ export async function generateSyntheticHistory(userId: string): Promise<Syntheti
 
   const now = new Date();
 
+  // The estimate only covers time before the real record begins. Plays the
+  // sync has already recorded (usually the day or so before connecting)
+  // would otherwise be counted twice — once for real, once estimated.
+  const earliestReal = await db.listeningEvent.findFirst({
+    where: { userId, source: { not: 'synthetic' } },
+    orderBy: { playedAt: 'asc' },
+    select: { playedAt: true },
+  });
+  const until =
+    earliestReal && earliestReal.playedAt.getTime() < now.getTime() ? earliestReal.playedAt : now;
+
   // Layer 1: per-day intensity model.
-  const intensities = generateDailyIntensities(now, observedDailyRate, fingerprint);
+  const intensities = generateDailyIntensities(now, observedDailyRate, fingerprint, tz);
 
   // Layer 2: per-track lifecycles.
   const lifecycles = buildLifecycles(pool);
 
   // Layer 3: sample tracks per day according to lifecycle weights.
-  const events = generateEvents(intensities, lifecycles, fingerprint);
+  const events = generateEvents(intensities, lifecycles, fingerprint, tz, until);
 
   // Persist in chunks.
   let inserted = 0;

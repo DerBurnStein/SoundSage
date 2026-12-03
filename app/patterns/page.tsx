@@ -1,5 +1,6 @@
 export const dynamic = 'force-dynamic';
 
+import type { Metadata } from 'next';
 import { auth } from '@/lib/auth';
 import { parseRange } from '@/lib/range';
 import { resolveUserTimezone } from '@/lib/timezone';
@@ -36,6 +37,17 @@ import {
 } from '@/components/EmptyState';
 import { SignInButton } from '@/components/SignInButton';
 
+export const metadata: Metadata = { title: 'Patterns' };
+
+const RANGE_WORDS: Record<string, string> = {
+  '24h': 'the last 24 hours',
+  '7d': 'the last 7 days',
+  '4w': 'the last 4 weeks',
+  '6m': 'the last 6 months',
+  '1y': 'the last 12 months',
+  all: 'all time',
+};
+
 const PATTERN_VIEWS = [
   'weekday-weekend',
   'time-of-day',
@@ -62,7 +74,7 @@ export default async function PatternsPage({ searchParams }: PageProps) {
 
   // ─── Destination views ─────────────────────────────────────────────────────
   if (view) {
-    return await renderPatternView(session.userId, tz, view);
+    return await renderPatternView(session.userId, tz, view, searchParams.range);
   }
 
   // ─── Index ─────────────────────────────────────────────────────────────────
@@ -101,8 +113,16 @@ export default async function PatternsPage({ searchParams }: PageProps) {
   );
 }
 
-async function renderPatternView(userId: string, tz: string, view: PatternView) {
-  const parsedRange = parseRange('4w');
+async function renderPatternView(
+  userId: string,
+  tz: string,
+  view: PatternView,
+  rangeParam: string | undefined
+) {
+  // The weekday and time-of-day views follow the masthead's range picker;
+  // the seasonal and mood views always look at everything.
+  const parsedRange = parseRange(rangeParam);
+  const window = RANGE_WORDS[parsedRange.range] ?? 'the last 4 weeks';
 
   switch (view) {
     case 'weekday-weekend': {
@@ -113,7 +133,7 @@ async function renderPatternView(userId: string, tz: string, view: PatternView) 
             backHref="/patterns"
             kicker="View · Weekday vs weekend"
             title="Weekday vs weekend split"
-            subtitle="How the music cleaves between five days of work and two of rest."
+            subtitle={`How the music divides between five days of work and two of rest — over ${window}.`}
           />
           <WeekdayWeekendChart {...stats} />
         </>
@@ -127,7 +147,7 @@ async function renderPatternView(userId: string, tz: string, view: PatternView) 
             backHref="/patterns"
             kicker="View · Time of day"
             title="Morning · midday · evening · night"
-            subtitle="The hours your headphones come alive."
+            subtitle={`The hours your headphones come alive — over ${window}.`}
           />
           <TimeOfDayChart {...stats} />
         </>
@@ -141,7 +161,7 @@ async function renderPatternView(userId: string, tz: string, view: PatternView) 
             backHref="/patterns"
             kicker="View · Genres by season"
             title="Genre shifts by season"
-            subtitle="Each quarter of the year keeps its own colour."
+            subtitle="Each quarter of the year keeps its own colour. Drawn from everything on record."
           />
           <SeasonalGenreGrid seasons={stats.seasons} />
         </>
@@ -159,7 +179,7 @@ async function renderPatternView(userId: string, tz: string, view: PatternView) 
             backHref="/patterns"
             kicker="View · Mood clusters"
             title="Mood clusters"
-            subtitle="Where each track falls on the energy × valence plane."
+            subtitle="Where your 300 most-played tracks fall between calm and intense, cool and warm."
           />
           <MoodProfile             points={points} />
           <MoodCloudChart          points={points} />

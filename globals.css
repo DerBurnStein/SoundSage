@@ -1,9 +1,18 @@
 /* SoundSage — design token stylesheet
- * Copy this into your Next.js app/globals.css (or import it there).
  * All component styles reference these CSS variables — do not rename them.
+ *
+ * Fonts are self-hosted by next/font (see app/layout.tsx), which defines
+ * --font-sans / --font-mono / --font-serif / --font-mincho on <html>. The
+ * :where() block below only supplies system fallbacks; it has zero
+ * specificity so it can never override the real families.
  */
 
-@import url('https://fonts.googleapis.com/css2?family=Noto+Serif+JP:wght@300;400;500;600;700;900&family=Shippori+Mincho:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+:where(:root) {
+  --font-sans:    ui-sans-serif, system-ui, sans-serif;
+  --font-mono:    ui-monospace, 'SFMono-Regular', Menlo, monospace;
+  --font-serif:   'Hiragino Mincho ProN', 'Yu Mincho', Georgia, serif;
+  --font-mincho:  'Hiragino Mincho ProN', 'Yu Mincho', Georgia, serif;
+}
 
 /* ─────────────────────────────────────────────────────
    Base (washi / paper) theme — default
@@ -25,11 +34,6 @@
   --plum:    #6b3a4f;
   --sky:     #345876;   /* aizome indigo */
   --seal:    #c1272d;   /* hanko stamp */
-
-  --font-sans:    'Inter', ui-sans-serif, system-ui, sans-serif;
-  --font-mono:    'JetBrains Mono', ui-monospace, monospace;
-  --font-serif:   'Noto Serif JP', serif;
-  --font-mincho:  'Shippori Mincho', 'Noto Serif JP', serif;
 
   /* Accent — the user-selectable highlight colour used by chart line
      strokes, dots, and headline numbers. Defaults to ink so existing
@@ -313,6 +317,124 @@ body *, body *::before, body *::after {
 
 /* Selection */
 ::selection { background: var(--ink); color: var(--paper); }
+
+/* Keyboard focus — one consistent ring in the tab's ink, only for keyboard
+   users (mouse clicks don't trigger :focus-visible). */
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+:focus:not(:focus-visible) { outline: none; }
+
+/* Skip link — first stop for keyboard and screen-reader users; invisible
+   until focused. */
+.skip-link {
+  position: absolute;
+  left: 12px;
+  top: -64px;
+  z-index: 2000;
+  padding: 10px 16px;
+  background: var(--ink);
+  color: var(--paper);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.skip-link:focus { top: 12px; }
+
+/* Anchor targets shouldn't hide under the sticky masthead. */
+#content { scroll-margin-top: 160px; }
+
+/* Screen-reader-only text */
+.sr-only {
+  position: absolute;
+  width: 1px; height: 1px;
+  padding: 0; margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ─────────────────────────────────────────────────────
+   Shared interactive pieces
+   ───────────────────────────────────────────────────── */
+
+/* Rows in ranked lists and the play stream. */
+.list-row { transition: background-color 0.15s ease; }
+.list-row:hover { background: var(--paper-2); }
+
+/* Quiet text links that underline on hover. */
+.quiet-link {
+  color: inherit;
+  text-decoration: none;
+  background-image: linear-gradient(currentColor, currentColor);
+  background-size: 0 1px;
+  background-position: 0 100%;
+  background-repeat: no-repeat;
+  transition: background-size 0.2s ease;
+}
+.quiet-link:hover, .quiet-link:focus-visible { background-size: 100% 1px; }
+
+/* Index cards (TabIndex) and other block links. */
+.tab-index-card { transition: background-color 0.15s ease; }
+.tab-index-card:hover { background: var(--paper-2); }
+.tab-index-card:hover .tab-index-arrow { transform: translateX(4px); }
+.tab-index-arrow { transition: transform 0.2s ease; }
+
+/* Masthead tabs */
+.masthead-tabs > a { transition: background-color 0.15s ease, color 0.15s ease; }
+.masthead-tabs > a:not([aria-current="page"]):hover { background: var(--paper-2); }
+
+/* Artwork tiles: a paper-toned frame so covers sit in the page like
+   tipped-in plates rather than floating screenshots. */
+.artwork {
+  position: relative;
+  flex-shrink: 0;
+  overflow: hidden;
+  background: var(--paper-3);
+  border: 1px solid var(--rule);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  font-family: var(--font-mincho);
+  line-height: 1;
+}
+.artwork img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.artwork[data-round="true"] { border-radius: 50%; }
+
+/* Footer */
+.footer-heading {
+  font-family: var(--font-sans);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--seal);
+  margin-bottom: 12px;
+}
+.footer-list {
+  list-style: none;
+  display: grid;
+  gap: 8px;
+  font-family: var(--font-serif);
+  font-size: 15px;
+}
+@media (max-width: 720px) {
+  .site-footer { padding: 28px 16px 36px !important; }
+  .site-footer-grid {
+    grid-template-columns: 1fr 1fr !important;
+    gap: 28px 20px !important;
+  }
+  .site-footer-grid > :first-child { grid-column: 1 / -1; }
+}
 
 @keyframes pulse {
   0%, 100% { opacity: 1; }
@@ -652,4 +774,468 @@ body *, body *::before, body *::after {
 html, body {
   overflow-x: clip;
   max-width: 100vw;
+}
+
+/* ─────────────────────────────────────────────────────
+   Ranked lists
+   ───────────────────────────────────────────────────── */
+.rank-row {
+  display: grid;
+  grid-template-columns: 36px 48px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--rule);
+}
+.rank-row-title {
+  font-family: var(--font-serif);
+  font-size: 18px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rank-row-byline {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 720px) {
+  .rank-row {
+    grid-template-columns: 26px 40px minmax(0, 1fr) auto;
+    gap: 10px;
+  }
+  .rank-row .artwork { width: 40px !important; height: 40px !important; }
+  .rank-row-num { font-size: 20px !important; }
+  .rank-row-title { font-size: 16px; }
+  .rank-row-detail { display: none; }
+}
+
+/* ─────────────────────────────────────────────────────
+   Records card — 2×2 ruled grid
+   ───────────────────────────────────────────────────── */
+.records-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border: 1px solid var(--rule);
+}
+.records-cell { padding: 14px 16px; min-width: 0; }
+.records-cell:nth-child(2n) { border-left: 1px solid var(--rule); }
+.records-cell:nth-child(n + 3) { border-top: 1px solid var(--rule); }
+@media (max-width: 420px) {
+  .records-grid { grid-template-columns: 1fr; }
+  .records-cell:nth-child(2n) { border-left: none; }
+  .records-cell:nth-child(n + 2) { border-top: 1px solid var(--rule); }
+}
+
+/* Overview: stream on the left, status + records stacked on the right. */
+.overview-side { display: flex; flex-direction: column; min-width: 0; }
+
+/* ─────────────────────────────────────────────────────
+   Buttons
+   ───────────────────────────────────────────────────── */
+.button-primary,
+.button-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 22px;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-decoration: none;
+  cursor: pointer;
+  border: 1px solid var(--ink);
+  transition: background-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
+}
+.button-primary { background: var(--seal); border-color: var(--seal); color: #fff; }
+.button-primary:hover { background: var(--ember-2, var(--seal)); filter: brightness(0.94); }
+.button-secondary { background: transparent; color: var(--ink); }
+.button-secondary:hover { background: var(--ink); color: var(--paper); }
+.button-primary:active, .button-secondary:active { transform: translateY(1px); }
+.button-primary[disabled], .button-secondary[disabled] { opacity: 0.6; cursor: wait; }
+
+/* ─────────────────────────────────────────────────────
+   Landing page (signed-out "/")
+   ───────────────────────────────────────────────────── */
+.landing-hero { padding: 72px 28px 64px; border-bottom: 1px solid var(--rule); }
+.landing-hero-inner { max-width: 880px; margin: 0 auto; text-align: center; }
+.landing-title {
+  font-family: var(--font-serif);
+  font-weight: 500;
+  font-size: clamp(38px, 6.2vw, 72px);
+  line-height: 1.04;
+  letter-spacing: -0.025em;
+  color: var(--ink);
+  margin-top: 20px;
+}
+.landing-lede {
+  font-family: var(--font-mincho);
+  font-style: italic;
+  font-size: clamp(16px, 1.6vw, 19px);
+  line-height: 1.55;
+  color: var(--muted);
+  max-width: 58ch;
+  margin: 22px auto 0;
+}
+.landing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 32px;
+}
+.landing-note {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--dim);
+  max-width: 56ch;
+  margin: 18px auto 0;
+}
+
+.landing-specimen { background: var(--paper-2); border-bottom: 1px solid var(--rule); padding: 40px 28px 44px; }
+.landing-specimen-inner { max-width: 1200px; margin: 0 auto; }
+.landing-specimen-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 24px;
+  flex-wrap: wrap;
+  margin-bottom: 22px;
+}
+.landing-specimen-link { font-family: var(--font-sans); font-size: 12px; font-weight: 500; color: var(--ink); }
+.landing-h2 {
+  font-family: var(--font-serif);
+  font-weight: 400;
+  font-size: 28px;
+  letter-spacing: -0.01em;
+  margin-top: 8px;
+  color: var(--ink);
+}
+.landing-specimen-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border: 1px solid var(--rule);
+  background: var(--paper);
+}
+.landing-specimen-stat { padding: 20px 22px 22px; min-width: 0; }
+.landing-specimen-stat + .landing-specimen-stat { border-left: 1px solid var(--rule); }
+.landing-specimen-lists {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 36px;
+  margin-top: 26px;
+}
+.landing-mini-list { list-style: none; margin-top: 10px; }
+.landing-mini-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 0;
+  border-bottom: 1px dotted var(--rule);
+}
+.landing-mini-title {
+  display: block;
+  font-family: var(--font-serif);
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.landing-mini-sub {
+  display: block;
+  font-family: var(--font-mincho);
+  font-style: italic;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.landing-band { padding: 44px 28px 48px; border-bottom: 1px solid var(--rule); }
+.landing-band-inner { max-width: 1200px; margin: 0 auto; }
+.landing-features {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 32px;
+  margin-top: 24px;
+}
+.landing-feature-kanji {
+  font-family: var(--font-mincho);
+  font-size: 30px;
+  font-weight: 500;
+  color: var(--seal);
+  line-height: 1;
+}
+.landing-h3 {
+  font-family: var(--font-serif);
+  font-weight: 500;
+  font-size: 19px;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  margin-top: 14px;
+}
+.landing-body {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--muted);
+  margin-top: 8px;
+}
+.landing-steps {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid var(--rule);
+  margin-top: 24px;
+}
+.landing-step { padding: 22px 24px 26px; }
+.landing-step + .landing-step { border-left: 1px solid var(--rule); }
+
+@media (max-width: 900px) {
+  .landing-features { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 24px; }
+  .landing-specimen-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .landing-specimen-stat:nth-child(3) { border-left: none; }
+  .landing-specimen-stat:nth-child(n + 3) { border-top: 1px solid var(--rule); }
+}
+@media (max-width: 720px) {
+  .landing-hero { padding: 48px 16px 44px; }
+  .landing-specimen { padding: 32px 16px 36px; }
+  .landing-band { padding: 36px 16px 40px; }
+  .landing-specimen-lists { grid-template-columns: 1fr; gap: 26px; }
+  .landing-steps { grid-template-columns: 1fr; }
+  .landing-step + .landing-step { border-left: none; border-top: 1px solid var(--rule); }
+}
+@media (max-width: 480px) {
+  .landing-features { grid-template-columns: 1fr; }
+  .landing-actions > * { width: 100%; }
+}
+
+/* Marker shown on the overview while any plays are estimates. */
+.estimate-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border: 1px dashed var(--rule);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  cursor: help;
+}
+
+/* ─────────────────────────────────────────────────────
+   Chart headers — title on the left, readout on the right; stacked on
+   phones so neither is squeezed into a one-word-per-line column.
+   ───────────────────────────────────────────────────── */
+.chart-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 24px;
+  margin-bottom: 18px;
+}
+.chart-head-aside { text-align: right; flex-shrink: 0; }
+@media (max-width: 720px) {
+  /* !important: several charts set these inline for the desktop layout. */
+  .chart-head { flex-direction: column !important; align-items: flex-start !important; gap: 12px !important; }
+  .chart-head-aside { text-align: left !important; flex-wrap: wrap; }
+  .chart-head h3 { font-size: 22px !important; }
+}
+
+/* ─────────────────────────────────────────────────────
+   Year calendar
+   ───────────────────────────────────────────────────── */
+.year-cal {
+  display: flex;
+  gap: 3px;
+  align-items: stretch;
+}
+.year-cal-weekdays,
+.year-cal-col {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.year-cal-col { flex: 1 1 0; min-width: 0; }
+.year-cal-weekdays { flex: 0 0 30px; }
+.year-cal-month {
+  display: block;
+  height: 16px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: visible;
+}
+.year-cal-weekday {
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--dim);
+  letter-spacing: 0.04em;
+}
+.year-cal-cell {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  background: var(--paper-2);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rule) 14%, transparent);
+  transition: transform 0.1s ease;
+}
+.year-cal-cell[data-future="true"] { background: transparent; box-shadow: none; }
+.year-cal-cell[data-level="1"] { background: color-mix(in srgb, var(--ink) 22%, var(--paper)); }
+.year-cal-cell[data-level="2"] { background: color-mix(in srgb, var(--ink) 44%, var(--paper)); }
+.year-cal-cell[data-level="3"] { background: color-mix(in srgb, var(--ink) 70%, var(--paper)); }
+.year-cal-cell[data-level="4"] { background: var(--ink); }
+.year-cal-cell[data-level="peak"] { background: var(--ember); }
+.year-cal-cell[data-today="true"] { outline: 1.5px solid var(--ember); outline-offset: 1px; }
+a.year-cal-cell:hover { transform: scale(1.35); position: relative; z-index: 1; }
+.year-cal-legend {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 14px;
+}
+.year-cal-swatch { width: 12px; flex: 0 0 12px; }
+@media (max-width: 720px) {
+  /* Half a year fits a phone; the older half is still a tap away in the
+     week and day views. */
+  .year-cal-col--old { display: none; }
+}
+
+/* Day pager (History → single day) */
+.day-pager { display: flex; gap: 8px; }
+.day-pager-link {
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 14px;
+  border: 1px solid var(--rule);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+a.day-pager-link:hover { background: var(--ink); color: var(--paper); }
+.day-pager-link[aria-disabled="true"] { color: var(--dim); border-style: dashed; }
+
+/* Stat tiles that hold words rather than a number: smaller, and allowed to
+   wrap instead of overflowing the tile. */
+.stat-text {
+  display: block;
+  font-size: 24px;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+/* The play stream as the left pane of the overview split. */
+.stream-pane { border-right: 1px solid var(--rule); }
+@media (max-width: 720px) {
+  .stream-pane { border-right: none; }
+}
+
+/* ─────────────────────────────────────────────────────
+   Masthead stickiness
+   Desktop keeps the whole masthead pinned (the now-playing widget lives
+   there). Below 900px that would eat a fifth of the screen, so the brand
+   rows scroll away and only the tab + range rows stay stuck: the header
+   pins at a negative offset equal to the height above the nav row, which
+   Masthead.tsx measures into --masthead-collapse.
+   ───────────────────────────────────────────────────── */
+.masthead { top: 0; }
+@media (max-width: 900px) {
+  .masthead { top: calc(-1 * var(--masthead-collapse, 0px)); }
+
+  /* Range buttons were collapsing to the height of their text. */
+  .masthead-time-picker > div { flex: 1; border-left: none !important; }
+  .masthead-time-picker button {
+    flex: 1 1 0;
+    padding: 9px 6px !important;
+    font-size: 11px !important;
+  }
+}
+
+/* ─────────────────────────────────────────────────────
+   Charts on small screens
+   The SVG charts are drawn on a 1400-unit canvas. Scaled to a phone's
+   width their labels shrink to a few pixels, so below 720px each chart
+   keeps a minimum width and scrolls sideways. Time-series charts start
+   scrolled to the most recent end (the rtl container puts the initial
+   scroll position on the right; the chart itself stays ltr).
+   ───────────────────────────────────────────────────── */
+@media (max-width: 720px) {
+  .chart-scroll {
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+    margin: 0 -16px;
+    padding: 0 16px 6px;
+  }
+  .chart-scroll > svg { min-width: 760px; }
+  .chart-scroll--recent { direction: rtl; }
+  .chart-scroll--recent > svg { direction: ltr; }
+}
+
+/* Section banner on small screens: the title needs the room the crest takes. */
+@media (max-width: 720px) {
+  .noren-title { font-size: 26px !important; }
+  .noren-crest { display: none; }
+}
+
+/* "On this day last year" — a single ruled line on the History index. */
+.almanac-note {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 16px 4px;
+  color: var(--ink);
+  text-decoration: none;
+  transition: background-color 0.15s ease;
+}
+.almanac-note:hover { background: var(--paper-2); }
+.almanac-note:hover .almanac-note-arrow { transform: translateX(4px); }
+.almanac-note-mark {
+  flex-shrink: 0;
+  font-family: var(--font-mincho);
+  font-size: 20px;
+  font-weight: 500;
+  color: var(--seal);
+  letter-spacing: 0.1em;
+}
+.almanac-note-text {
+  display: block;
+  margin-top: 5px;
+  font-family: var(--font-serif);
+  font-size: 18px;
+  color: var(--ink);
+}
+.almanac-note-arrow {
+  flex-shrink: 0;
+  font-family: var(--font-serif);
+  font-size: 18px;
+  color: var(--seal);
+}
+@media (max-width: 720px) {
+  .almanac-note { gap: 12px; }
+  .almanac-note-text { font-size: 16px; }
 }

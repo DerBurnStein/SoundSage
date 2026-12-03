@@ -6,7 +6,9 @@
 import { defineConfig, devices } from '@playwright/test';
 
 const PORT = Number(process.env.E2E_PORT ?? 3000);
-const BASE = process.env.E2E_BASE_URL ?? `http://localhost:${PORT}`;
+// 127.0.0.1 rather than localhost: the demo entry redirects to
+// NEXTAUTH_URL (127.0.0.1 in .env.example), and cookies don't cross hosts.
+const BASE = process.env.E2E_BASE_URL ?? `http://127.0.0.1:${PORT}`;
 
 export default defineConfig({
   testDir: './tests/e2e',

@@ -97,7 +97,8 @@ export function ConnectionPill() {
     );
   }
 
-  const name = session?.user?.name ?? session?.user?.email ?? 'User';
+  const isDemo = session?.demo === true;
+  const name = isDemo ? 'Demo listener' : session?.user?.name ?? session?.user?.email ?? 'User';
 
   // Prefer the user's Spotify avatar when connected (it's the source of
   // truth for "this is your music identity"), fall back to their Google
@@ -110,7 +111,28 @@ export function ConnectionPill() {
   // Past this point: status is 'authenticated' AND spotify is non-null.
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-      {!spotify.connected || spotify.needsReconnect ? (
+      {isDemo ? (
+        <div className="connection-pill-meta" style={{ textAlign: 'right' }}>
+          <div style={{
+            fontFamily: 'var(--font-sans)',
+            fontSize: 14,
+            fontWeight: 600,
+            color: 'var(--ink)',
+          }}>
+            {name}
+          </div>
+          <div style={{
+            fontFamily: 'var(--font-mono)',
+            fontSize: 11,
+            color: 'var(--muted)',
+            letterSpacing: '0.05em',
+            marginTop: 3,
+          }}>
+            <span style={{ fontFamily: 'var(--font-mincho)', marginRight: 6 }}>見本</span>
+            sample data
+          </div>
+        </div>
+      ) : !spotify.connected || spotify.needsReconnect ? (
           <button
             onClick={handleConnectSpotify}
             disabled={connecting}
@@ -165,7 +187,7 @@ export function ConnectionPill() {
           target. Sign-out lives in the Settings popover (設) so the avatar
           doesn't fire a destructive action on a casual click. */}
       <div
-        title={session?.user?.email ?? ''}
+        title={isDemo ? 'Demo listener' : session?.user?.email ?? ''}
         style={{
           width: 36,
           height: 36,
@@ -190,7 +212,11 @@ export function ConnectionPill() {
             style={{ width: '100%', height: '100%', objectFit: 'cover' }}
           />
         ) : (
-          name.charAt(0).toUpperCase()
+          isDemo ? (
+            <span style={{ fontFamily: 'var(--font-mincho)', fontSize: 17 }}>聴</span>
+          ) : (
+            name.charAt(0).toUpperCase()
+          )
         )}
       </div>
 

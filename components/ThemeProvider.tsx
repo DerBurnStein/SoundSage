@@ -4,10 +4,12 @@
 // and is exposed via the useTheme() context so any client component can
 // read or write it.
 //
-// Server render uses the props passed in (defaults below) to keep the
-// initial HTML stable. On mount we hydrate from localStorage and re-apply
-// if the stored values differ — wrapped in `no-transitions` for the swap
-// so the page doesn't flash mid-paint.
+// The palette itself is applied before first paint by a small inline
+// script in app/layout.tsx (it reads the same localStorage keys and sets
+// the same data-* attributes on <html>), so a midnight-theme user never
+// sees a flash of the paper palette on load. This provider then takes
+// over: it reads the stored values into React state after mount and keeps
+// the attributes in step with state from there on.
 
 'use client';
 
@@ -16,6 +18,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useState,
 } from 'react';
 import { usePathname } from 'next/navigation';
@@ -27,15 +30,15 @@ import type {
   NumberFormatId,
 } from '../types';
 
-const TAB_FROM_PATH: Record<string, TabId> = {
-  '/':          'overview',
-  '/history':   'history',
-  '/patterns':  'patterns',
-  '/tracks':    'tracks',
-  '/artists':   'artists',
+const TAB_FROM_SEGMENT: Record<string, TabId> = {
+  '':        'overview',
+  history:   'history',
+  patterns:  'patterns',
+  tracks:    'tracks',
+  artists:   'artists',
 };
 
-const STORAGE = {
+export const THEME_STORAGE = {
   theme:        'soundsage:theme',
   density:      'soundsage:density',
   accent:       'soundsage:accent',
@@ -47,6 +50,11 @@ const VALID_THEMES:        readonly ThemeId[]        = ['paper', 'midnight'];
 const VALID_DENSITIES:     readonly DensityId[]      = ['compact', 'regular', 'roomy'];
 const VALID_ACCENTS:       readonly AccentId[]       = ['ink', 'ember', 'seal', 'moss'];
 const VALID_NUMBER_FORMAT: readonly NumberFormatId[] = ['grouped', 'plain'];
+
+// useLayoutEffect warns during server rendering; on the server there is no
+// layout to wait for, so a plain effect (which also never runs there) is
+// the right stand-in.
+const useBeforePaint = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
 interface ThemeContextValue {
   theme:        ThemeId;
@@ -73,7 +81,7 @@ export function useTheme(): ThemeContextValue {
 }
 
 interface ThemeProviderProps {
-  /** Server-side default — used for the initial paint to avoid hydration drift. */
+  /** Server-side default — used for the initial render to avoid hydration drift. */
   theme?:   ThemeId;
   density?: DensityId;
   children: React.ReactNode;
@@ -85,71 +93,98 @@ export function ThemeProvider({
   children,
 }: ThemeProviderProps) {
   const pathname = usePathname();
-  const tab      = TAB_FROM_PATH[pathname] ?? 'overview';
+  const tab      = TAB_FROM_SEGMENT[pathname.split('/')[1] ?? ''] ?? 'overview';
 
   const [theme,        setThemeState]        = useState<ThemeId>(initialTheme);
   const [density,      setDensityState]      = useState<DensityId>(initialDensity);
   const [accent,       setAccentState]       = useState<AccentId>('ink');
   const [numberFormat, setNumberFormatState] = useState<NumberFormatId>('grouped');
   const [reduceMotion, setReduceMotionState] = useState<boolean>(false);
+  // False until stored preferences have been read. Until then the inline
+  // script's attributes are the truth and must not be overwritten with the
+  // server defaults held in state.
+  const [hydrated, setHydrated] = useState(false);
 
-  // ─── Hydrate from localStorage on mount ─────────────────────────────────
-  useEffect(() => {
+  // ─── Read stored preferences once, before the first paint ───────────────
+  useBeforePaint(() => {
+    let systemDark = false;
+    let systemReduced = false;
     try {
-      const t = localStorage.getItem(STORAGE.theme)        as ThemeId        | null;
-      const d = localStorage.getItem(STORAGE.density)      as DensityId      | null;
-      const a = localStorage.getItem(STORAGE.accent)       as AccentId       | null;
-      const n = localStorage.getItem(STORAGE.numberFormat) as NumberFormatId | null;
-      const m = localStorage.getItem(STORAGE.reduceMotion);
-      if (t && (VALID_THEMES        as readonly string[]).includes(t)) setThemeState(t);
+      systemDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      systemReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    } catch {}
+    try {
+      const t = localStorage.getItem(THEME_STORAGE.theme)        as ThemeId        | null;
+      const d = localStorage.getItem(THEME_STORAGE.density)      as DensityId      | null;
+      const a = localStorage.getItem(THEME_STORAGE.accent)       as AccentId       | null;
+      const n = localStorage.getItem(THEME_STORAGE.numberFormat) as NumberFormatId | null;
+      const m = localStorage.getItem(THEME_STORAGE.reduceMotion);
+      if (t && (VALID_THEMES as readonly string[]).includes(t)) setThemeState(t);
+      // No stored choice yet: follow the device's light/dark setting.
+      else if (systemDark) setThemeState('midnight');
       if (d && (VALID_DENSITIES     as readonly string[]).includes(d)) setDensityState(d);
       if (a && (VALID_ACCENTS       as readonly string[]).includes(a)) setAccentState(a);
       if (n && (VALID_NUMBER_FORMAT as readonly string[]).includes(n)) setNumberFormatState(n);
       if (m === '1') setReduceMotionState(true);
+      else if (m === null && systemReduced) setReduceMotionState(true);
     } catch {
       // localStorage may be disabled (private mode, embedded webview, etc.).
-      // Silent fallback to the default values is correct behaviour.
+      if (systemDark) setThemeState('midnight');
+      if (systemReduced) setReduceMotionState(true);
     }
+    setHydrated(true);
   }, []);
 
-  // ─── Apply data-* attributes to <html> ──────────────────────────────────
-  useEffect(() => {
+  // ─── Keep the data-* attributes on <html> in step with state ────────────
+  // Before paint, so switching tabs never shows one frame of the new page
+  // in the previous tab's palette.
+  useBeforePaint(() => {
+    if (!hydrated) return;
     const root = document.documentElement;
+    const unchanged =
+      root.dataset.theme === theme &&
+      root.dataset.density === density &&
+      root.dataset.tab === tab &&
+      root.dataset.accent === accent &&
+      root.dataset.reduceMotion === (reduceMotion ? 'true' : 'false');
+    if (unchanged) return;
+
     root.classList.add('no-transitions');
     root.dataset.theme        = theme;
     root.dataset.density      = density;
     root.dataset.tab          = tab;
     root.dataset.accent       = accent;
     root.dataset.reduceMotion = reduceMotion ? 'true' : 'false';
-    requestAnimationFrame(() => {
+    const id = requestAnimationFrame(() => {
       root.classList.remove('no-transitions');
     });
-  }, [theme, density, tab, accent, reduceMotion]);
+    return () => cancelAnimationFrame(id);
+  }, [hydrated, theme, density, tab, accent, reduceMotion]);
 
   // ─── Setters that also persist ──────────────────────────────────────────
   const setTheme = useCallback((t: ThemeId) => {
     setThemeState(t);
-    try { localStorage.setItem(STORAGE.theme, t); } catch {}
+    try { localStorage.setItem(THEME_STORAGE.theme, t); } catch {}
   }, []);
 
   const setDensity = useCallback((d: DensityId) => {
     setDensityState(d);
-    try { localStorage.setItem(STORAGE.density, d); } catch {}
+    try { localStorage.setItem(THEME_STORAGE.density, d); } catch {}
   }, []);
 
   const setAccent = useCallback((a: AccentId) => {
     setAccentState(a);
-    try { localStorage.setItem(STORAGE.accent, a); } catch {}
+    try { localStorage.setItem(THEME_STORAGE.accent, a); } catch {}
   }, []);
 
   const setNumberFormat = useCallback((f: NumberFormatId) => {
     setNumberFormatState(f);
-    try { localStorage.setItem(STORAGE.numberFormat, f); } catch {}
+    try { localStorage.setItem(THEME_STORAGE.numberFormat, f); } catch {}
   }, []);
 
   const setReduceMotion = useCallback((b: boolean) => {
     setReduceMotionState(b);
-    try { localStorage.setItem(STORAGE.reduceMotion, b ? '1' : '0'); } catch {}
+    try { localStorage.setItem(THEME_STORAGE.reduceMotion, b ? '1' : '0'); } catch {}
   }, []);
 
   return (

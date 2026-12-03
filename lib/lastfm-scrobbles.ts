@@ -48,6 +48,39 @@ async function acquireRateSlot(): Promise<void> {
   }
 }
 
+// ─── Availability ────────────────────────────────────────────────────────────
+// Last.fm now answers some API keys with error 33 ("Pro required") on every
+// method. When that's the case the import can't work at all, so the UI asks
+// first and hides the option rather than letting someone start an import
+// that is certain to fail.
+
+const AVAILABILITY_KEY = 'lastfm:available';
+const AVAILABILITY_TTL = 6 * 60 * 60;
+
+export async function lastFmAvailable(): Promise<boolean> {
+  const apiKey = process.env.LASTFM_API_KEY;
+  if (!apiKey) return false;
+
+  const cached = await redis.get(AVAILABILITY_KEY).catch(() => null);
+  if (cached === '1') return true;
+  if (cached === '0') return false;
+
+  let available = false;
+  try {
+    const res = await fetch(
+      `${BASE}?method=chart.gettopartists&limit=1&api_key=${apiKey}&format=json`,
+      { headers: { 'User-Agent': 'SoundSage/1.0' }, cache: 'no-store', signal: AbortSignal.timeout(6000) }
+    );
+    const body = (await res.json().catch(() => ({}))) as { error?: number };
+    available = res.ok && !body.error;
+  } catch {
+    // Unreachable right now — don't cache a verdict, just say no for now.
+    return false;
+  }
+  await redis.set(AVAILABILITY_KEY, available ? '1' : '0', 'EX', AVAILABILITY_TTL).catch(() => undefined);
+  return available;
+}
+
 // ─── Job state in Redis (mirrors import-runner's pattern) ────────────────────
 
 export type LastFmJobStatus = 'running' | 'complete' | 'failed';
@@ -151,10 +184,17 @@ async function fetchRecentTracksPage(
     headers: { 'User-Agent': 'SoundSage/1.0' },
     cache: 'no-store',
   });
-  if (!res.ok) {
-    throw new Error(`Last.fm API ${res.status} on user.getrecenttracks page ${page}`);
+  const body = (await res.json().catch(() => null)) as LastFmRecentTracksResponse | null;
+  if (body?.error === 33 || (res.status === 403 && !body?.recenttracks)) {
+    throw new Error('Last.fm is not accepting requests from this app at the moment.');
   }
-  return (await res.json()) as LastFmRecentTracksResponse;
+  if (body?.error === 6) {
+    throw new Error('Last.fm has no user by that name.');
+  }
+  if (!res.ok || !body) {
+    throw new Error(`Last.fm returned an error (${res.status}) on page ${page}.`);
+  }
+  return body;
 }
 
 // ─── Spotify resolution ──────────────────────────────────────────────────────
@@ -336,7 +376,7 @@ export async function runLastFmImport(
       ...state,
       status: 'failed',
       completedAt: new Date().toISOString(),
-      errorMessage: String(err),
+      errorMessage: err instanceof Error ? err.message : String(err),
     });
   }
 }

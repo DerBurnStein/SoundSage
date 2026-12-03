@@ -171,13 +171,28 @@ function linearTrend(values: number[]): { slope: number; intercept: number } {
   return { slope, intercept };
 }
 
-function weekStartDate(weekIndex: number, weekCount: number): Date {
-  // weekIndex 0 = oldest of the N weeks, weekCount-1 = current week. Start
-  // of the window is `weekCount` weeks ago. Mirrors getWeekly's UTC
-  // alignment so the labels match the data buckets.
-  const d = new Date();
-  d.setUTCDate(d.getUTCDate() - (weekCount - 1 - weekIndex) * 7);
-  return d;
+const WEEK_MS = 7 * 86_400_000;
+
+/**
+ * Start date of week `weekIndex` (0 = oldest, weekCount-1 = the current
+ * week), counted back from the start of the current week as the server
+ * reported it.
+ *
+ * The dates must come from the data, not from this device's clock: the
+ * component renders on the server (UTC) and again in the browser, and a
+ * clock-derived label is a different day on each for anyone whose evening
+ * falls after midnight UTC — which React reports as a hydration error and
+ * which also left the labels a week adrift of the points they describe.
+ */
+function weekStartDate(weekIndex: number, weekCount: number, currentWeekStart: number): Date {
+  return new Date(currentWeekStart - (weekCount - 1 - weekIndex) * WEEK_MS);
+}
+
+/** Monday of the current week in UTC — only used if the data carries no dates. */
+function fallbackWeekStart(): number {
+  const now = new Date();
+  const midnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  return midnight - ((now.getUTCDay() + 6) % 7) * 86_400_000;
 }
 
 /** Editorial label for the count, e.g. 12 → "Twelve-week trace". */
@@ -195,8 +210,9 @@ function kanjiTrace(n: number): string {
   return `${n}週の軌跡`;
 }
 
+// Week starts are calendar dates encoded as UTC, so they are read in UTC.
 function shortDate(d: Date): string {
-  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 }
 
 export function WeeklySpark({ data, loading }: WeeklySparkProps) {
@@ -327,6 +343,11 @@ export function WeeklySpark({ data, loading }: WeeklySparkProps) {
   const lastIdx = weeks.length - 1;
 
   const weekCount = weeks.length;
+  // Start of the newest week, from the data. Every rendered array — old or
+  // new, mid-animation or settled — ends on this week, so one anchor dates
+  // them all.
+  const lastStart = data?.starts?.[data.starts.length - 1];
+  const currentWeekStart = lastStart ? Date.parse(lastStart) : fallbackWeekStart();
   const stepX = INNER_W / Math.max(1, weekCount - 1);
   // x is anchored to the right edge (current week stays at W-PAD_R) and
   // multiplied by `scale` so that during a length-change animation the
@@ -339,7 +360,7 @@ export function WeeklySpark({ data, loading }: WeeklySparkProps) {
     x: visualX(i),
     y: BASELINE - (v / max) * INNER_H,
     v,
-    date: weekStartDate(i, weekCount),
+    date: weekStartDate(i, weekCount, currentWeekStart),
   }));
 
   // Label thinning. At 12 weeks every other tick gets a date label, but a
@@ -432,6 +453,7 @@ export function WeeklySpark({ data, loading }: WeeklySparkProps) {
     >
       <div style={{ maxWidth: 1380, margin: '0 auto' }}>
         <div
+          className="chart-head"
           style={{
             display: 'flex',
             justifyContent: 'space-between',
@@ -469,6 +491,7 @@ export function WeeklySpark({ data, loading }: WeeklySparkProps) {
 
           {/* Stats rail */}
           <div
+            className="chart-head-aside"
             style={{
               display: 'flex',
               gap: 28,
@@ -487,10 +510,15 @@ export function WeeklySpark({ data, loading }: WeeklySparkProps) {
           </div>
         </div>
 
+        {/* On phones the chart keeps a readable width and scrolls sideways
+            instead of shrinking to a thumbnail. */}
+        <div className="chart-scroll chart-scroll--recent">
         <svg
           ref={svgRef}
           viewBox={`0 0 ${W} ${H}`}
           width="100%"
+          role="img"
+          aria-label={`Listening time per week over ${weekCount} weeks: ${fmtMins(total)} in total, ${fmtMins(avg)} a week on average, peaking at ${fmtMins(Math.round(peakPt.v))} in the week of ${shortDate(peakPt.date)}.`}
           onMouseMove={handleMove}
           onMouseLeave={() => setHover(null)}
           style={{ display: 'block', cursor: 'crosshair' }}
@@ -757,6 +785,7 @@ export function WeeklySpark({ data, loading }: WeeklySparkProps) {
             0
           </text>
         </svg>
+        </div>
       </div>
     </div>
   );

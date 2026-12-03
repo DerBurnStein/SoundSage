@@ -49,6 +49,7 @@ export function SettingsButton() {
     setTheme, setDensity, setAccent, setNumberFormat, setReduceMotion,
   } = useTheme();
   const { data: session, status } = useSession();
+  const isDemo = session?.demo === true;
   const queryClient = useQueryClient();
   const [open, setOpen]               = useState(false);
   const [conn, setConn]               = useState<SpotifyConnInfo | null>(null);
@@ -95,13 +96,13 @@ export function SettingsButton() {
   // network round-trip on every page if the user never touches Settings.
   useEffect(() => {
     if (!open) return;
-    if (status !== 'authenticated') return;
+    if (status !== 'authenticated' || isDemo) return;
     if (conn) return;
     fetch('/api/spotify/connection')
       .then((r) => r.json())
       .then(setConn)
       .catch(() => setConn({ connected: false }));
-  }, [open, status, conn]);
+  }, [open, status, conn, isDemo]);
 
   async function handleSyncNow() {
     setSyncMsg(null);
@@ -329,7 +330,67 @@ export function SettingsButton() {
             />
           </Section>
 
-          {status === 'authenticated' && (
+          {status === 'authenticated' && isDemo && (
+            <>
+              <Divider />
+              <Section label="Demo">
+                <div
+                  style={{
+                    marginTop: 8,
+                    fontFamily: 'var(--font-mincho)',
+                    fontStyle: 'italic',
+                    fontSize: 13,
+                    color: 'var(--muted)',
+                    lineHeight: 1.45,
+                  }}
+                >
+                  You’re browsing a generated listener. Sign in to keep an
+                  almanac of your own.
+                </div>
+                <a
+                  href="/api/account/export"
+                  download
+                  style={{
+                    display: 'block',
+                    marginTop: 12,
+                    padding: '8px 10px',
+                    color: 'var(--ink)',
+                    border: '1px solid var(--rule)',
+                    fontFamily: 'var(--font-sans)',
+                    fontSize: 12,
+                    fontWeight: 500,
+                    textDecoration: 'none',
+                  }}
+                >
+                  Download the sample history (CSV)
+                </a>
+                {/* Plain anchor: /demo/exit clears the demo cookie on the
+                    response that redirects home. */}
+                <a
+                  href="/demo/exit"
+                  style={{
+                    display: 'block',
+                    marginTop: 12,
+                    padding: '9px 12px',
+                    background: 'var(--ink)',
+                    color: 'var(--paper)',
+                    border: '1px solid var(--ink)',
+                    fontFamily: 'var(--font-sans)',
+                    fontSize: 12,
+                    fontWeight: 600,
+                    letterSpacing: '0.06em',
+                    textTransform: 'uppercase',
+                    textAlign: 'center',
+                    textDecoration: 'none',
+                  }}
+                >
+                  Leave the demo
+                </a>
+              </Section>
+            </>
+          )}
+
+          {status === 'authenticated' && !isDemo && (
             <>
               <Divider />
 
@@ -399,6 +460,27 @@ export function SettingsButton() {
                       Import listening history
                     </ActionButton>
                   )}
+
+                  {/* A plain link: the browser handles the download and the
+                      server streams it. */}
+                  <a
+                    href="/api/account/export"
+                    download
+                    style={{
+                      display: 'block',
+                      width: '100%',
+                      padding: '8px 10px',
+                      background: 'transparent',
+                      color: 'var(--ink)',
+                      border: '1px solid var(--rule)',
+                      fontFamily: 'var(--font-sans)',
+                      fontSize: 12,
+                      fontWeight: 500,
+                      textDecoration: 'none',
+                    }}
+                  >
+                    Download my history (CSV)
+                  </a>
 
                   {conn?.connected && discStage === 'idle' && (
                     <ActionButton onClick={() => setDiscStage('confirm')}>
