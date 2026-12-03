@@ -178,3 +178,101 @@ export function cleanTrackName(name: string): string {
 }
 
 export const cleanAlbumName = cleanTrackName;
+
+// ─────────────────────────────────────────────────────
+// Artwork — album cover / artist portrait tile
+// ─────────────────────────────────────────────────────
+
+// Spotify serves each image at several sizes; the size is encoded in the
+// id's prefix. The catalogue stores the largest (640px), which is far more
+// than a 48px list thumbnail needs, so swap in the nearest smaller rendition.
+const SPOTIFY_IMAGE_RE = /^(https:\/\/i\.scdn\.co\/image\/)(ab67616d|ab676161)0000(b273|e5eb)(.+)$/;
+
+/**
+ * Returns the smallest Spotify rendition that still looks sharp at
+ * `displayPx` on a high-density screen. Unknown URLs pass through untouched.
+ */
+export function sizedImage(url: string | null | undefined, displayPx: number): string | null {
+  if (!url) return null;
+  const m = SPOTIFY_IMAGE_RE.exec(url);
+  if (!m) return url;
+  const [, base, kind, , rest] = m;
+  const needed = displayPx * 2;
+  if (kind === 'ab67616d') {
+    // album covers: 64 / 300 / 640
+    const size = needed <= 64 ? '00004851' : needed <= 300 ? '00001e02' : '0000b273';
+    return `${base}${kind}${size}${rest}`;
+  }
+  // artist portraits: 160 / 320 / 640
+  const size = needed <= 160 ? '0000f178' : needed <= 320 ? '00005174' : '0000e5eb';
+  return `${base}${kind}${size}${rest}`;
+}
+
+interface ArtworkProps {
+  src:       string | null | undefined;
+  /** Rendered width and height in px. */
+  size:      number;
+  /** Circular crop — used for artists. */
+  round?:    boolean;
+  /** Shown when there's no image: a single character, usually a kanji. */
+  fallback?: string;
+  alt?:      string;
+  style?:    React.CSSProperties;
+}
+
+export function Artwork({ src, size, round = false, fallback = '音', alt = '', style }: ArtworkProps) {
+  const url = sizedImage(src, size);
+  return (
+    <span
+      className="artwork"
+      data-round={round ? 'true' : undefined}
+      style={{ width: size, height: size, fontSize: Math.round(size * 0.42), ...style }}
+    >
+      {url ? (
+        // Plain <img>: these are small, already-sized CDN thumbnails, and
+        // next/image would route every one through the app's own server.
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={url} alt={alt} width={size} height={size} loading="lazy" decoding="async" />
+      ) : (
+        <span aria-hidden="true">{fallback}</span>
+      )}
+    </span>
+  );
+}
+
+// ─────────────────────────────────────────────────────
+// Spotify links
+// ─────────────────────────────────────────────────────
+
+const SPOTIFY_ID_RE = /^[A-Za-z0-9]{22}$/;
+
+/** open.spotify.com URL for a track or artist, or null if the id isn't a real Spotify id. */
+export function spotifyUrl(kind: 'track' | 'artist' | 'album', id: string | null | undefined): string | null {
+  if (!id || !SPOTIFY_ID_RE.test(id)) return null;
+  return `https://open.spotify.com/${kind}/${id}`;
+}
+
+interface SpotifyLinkProps {
+  kind:      'track' | 'artist' | 'album';
+  id:        string | null | undefined;
+  children:  React.ReactNode;
+  /** Used for the accessible name: "Open <label> on Spotify". */
+  label?:    string;
+}
+
+/** Wraps children in a new-tab link to Spotify when the id is linkable; otherwise renders them bare. */
+export function SpotifyLink({ kind, id, children, label }: SpotifyLinkProps) {
+  const href = spotifyUrl(kind, id);
+  if (!href) return <>{children}</>;
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="quiet-link"
+      title={label ? `Open ${label} on Spotify` : 'Open on Spotify'}
+    >
+      {children}
+    </a>
+  );
+}

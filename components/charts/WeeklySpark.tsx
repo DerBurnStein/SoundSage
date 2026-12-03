@@ -432,6 +432,7 @@ export function WeeklySpark({ data, loading }: WeeklySparkProps) {
     >
       <div style={{ maxWidth: 1380, margin: '0 auto' }}>
         <div
+          className="chart-head"
           style={{
             display: 'flex',
             justifyContent: 'space-between',
@@ -469,6 +470,7 @@ export function WeeklySpark({ data, loading }: WeeklySparkProps) {
 
           {/* Stats rail */}
           <div
+            className="chart-head-aside"
             style={{
               display: 'flex',
               gap: 28,
@@ -487,6 +489,9 @@ export function WeeklySpark({ data, loading }: WeeklySparkProps) {
           </div>
         </div>
 
+        {/* On phones the chart keeps a readable width and scrolls sideways
+            instead of shrinking to a thumbnail. */}
+        <div className="chart-scroll chart-scroll--recent">
         <svg
           ref={svgRef}
           viewBox={`0 0 ${W} ${H}`}
@@ -757,6 +762,7 @@ export function WeeklySpark({ data, loading }: WeeklySparkProps) {
             0
           </text>
         </svg>
+        </div>
       </div>
     </div>
   );

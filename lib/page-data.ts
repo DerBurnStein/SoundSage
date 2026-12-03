@@ -12,6 +12,11 @@ import { db } from './db';
 import { cached } from './cache';
 import type { ParsedRange } from './range';
 import { trackMood, quadrantOf, type MoodQuadrantId } from './mood';
+import { computeRecords, localDateString, type DayCount, type ListeningRecords } from './records';
+
+// Pure calendar / streak helpers live in lib/records.ts so they can be
+// unit-tested without the database client; re-exported for callers here.
+export { computeRecords, localDateString, type DayCount, type ListeningRecords };
 
 // historyWindow is a pure, framework-free helper — kept in its own module
 // so the unit tests can import it without booting the Prisma client. We
@@ -98,13 +103,15 @@ export async function getOverview(
 ): Promise<OverviewStats> {
   const { range, from, to } = parsedRange;
   return cached<OverviewStats>(
-    `stats:${userId}:overview:${range}:${tz}`,
+    // v2: listening time now sums what was actually played (msPlayed)
+    // rather than each track's full length.
+    `stats:${userId}:overview:v2:${range}:${tz}`,
     rangeTtl(range),
     async () => {
       const [row] = await db.$queryRawUnsafe<OverviewRow[]>(
         `WITH events AS (
            SELECT e."trackId" AS track_id, e."playedAt" AS played_at,
-                  t."durationMs", t."artistIds"
+                  COALESCE(e."msPlayed", t."durationMs", 0) AS listened_ms, t."artistIds"
            FROM listening_events e
            LEFT JOIN tracks t ON t.id = e."trackId"
            WHERE e."userId" = $1 AND e."playedAt" >= $2 AND e."playedAt" < $3
@@ -126,7 +133,7 @@ export async function getOverview(
          SELECT
            (SELECT COUNT(*)::int FROM events)                              AS total_plays,
            (SELECT COUNT(DISTINCT track_id)::int FROM events)              AS unique_tracks,
-           (SELECT COALESCE(SUM("durationMs"), 0)::bigint FROM events)     AS total_ms,
+           (SELECT COALESCE(SUM(listened_ms), 0)::bigint FROM events)      AS total_ms,
            (SELECT hour FROM hour_counts ORDER BY c DESC, hour ASC LIMIT 1) AS top_hour,
            (SELECT COUNT(*)::int FROM range_artist_ids r
               WHERE r.aid != '' AND NOT EXISTS (
@@ -169,15 +176,15 @@ export async function getActivity(
   tz: string
 ): Promise<ActivityStats> {
   const { range, from, to } = parsedRange;
-  // v3: reverted to raw totals (per-bucket averaging removed).
+  // v4: minutes are time actually listened, not full track lengths.
   return cached<ActivityStats>(
-    `stats:${userId}:activity:v3:${range}:${grain}:${tz}`,
+    `stats:${userId}:activity:v4:${range}:${grain}:${tz}`,
     rangeTtl(range),
     async () => {
       const rows = await db.$queryRawUnsafe<ActivityRow[]>(
         `SELECT date_trunc($5, e."playedAt" AT TIME ZONE 'UTC' AT TIME ZONE $4) AS bucket,
                 COUNT(*)::int AS plays,
-                COALESCE(SUM(t."durationMs"), 0)::bigint AS total_ms
+                COALESCE(SUM(COALESCE(e."msPlayed", t."durationMs", 0)), 0)::bigint AS total_ms
          FROM listening_events e
          LEFT JOIN tracks t ON t.id = e."trackId"
          WHERE e."userId" = $1 AND e."playedAt" >= $2 AND e."playedAt" < $3
@@ -209,17 +216,18 @@ export async function getHourly(
   tz: string
 ): Promise<HourlyStats> {
   const { range, from, to } = parsedRange;
-  // v3: reverted to raw totals (per-day averaging removed).
+  // v4: falls back to track length when a play has no msPlayed recorded.
   return cached<HourlyStats>(
-    `stats:${userId}:hourly:v3:${range}:${tz}`,
+    `stats:${userId}:hourly:v4:${range}:${tz}`,
     rangeTtl(range),
     async () => {
       const rows = await db.$queryRawUnsafe<HourlyRow[]>(
-        `SELECT EXTRACT(hour FROM ("playedAt" AT TIME ZONE 'UTC' AT TIME ZONE $4))::int AS hour,
+        `SELECT EXTRACT(hour FROM (e."playedAt" AT TIME ZONE 'UTC' AT TIME ZONE $4))::int AS hour,
                 COUNT(*)::int AS plays,
-                COALESCE(SUM("msPlayed"), 0)::bigint AS total_ms
-         FROM listening_events
-         WHERE "userId" = $1 AND "playedAt" >= $2 AND "playedAt" < $3
+                COALESCE(SUM(COALESCE(e."msPlayed", t."durationMs", 0)), 0)::bigint AS total_ms
+         FROM listening_events e
+         LEFT JOIN tracks t ON t.id = e."trackId"
+         WHERE e."userId" = $1 AND e."playedAt" >= $2 AND e."playedAt" < $3
          GROUP BY hour
          ORDER BY hour`,
         userId,
@@ -263,12 +271,12 @@ export async function getWeekly(
 
   return cached<WeeklySpark>(
     // weekCount in the key so different consumers don't stomp each other.
-    `stats:${userId}:weekly:v2:${safeCount}:${tz}`,
+    `stats:${userId}:weekly:v3:${safeCount}:${tz}`,
     300,
     async () => {
       const rows = await db.$queryRawUnsafe<WeeklyRow[]>(
         `SELECT date_trunc('week', e."playedAt" AT TIME ZONE 'UTC' AT TIME ZONE $3) AS week,
-                COALESCE(SUM(t."durationMs"), 0)::bigint AS total_ms
+                COALESCE(SUM(COALESCE(e."msPlayed", t."durationMs", 0)), 0)::bigint AS total_ms
          FROM listening_events e
          LEFT JOIN tracks t ON t.id = e."trackId"
          WHERE e."userId" = $1 AND e."playedAt" >= $2
@@ -387,13 +395,13 @@ export async function getTopTracks(
 ): Promise<TopTracksResponse> {
   const { range, from, to } = parsedRange;
   return cached<TopTracksResponse>(
-    `stats:${userId}:topTracks:${range}:${limit}`,
+    `stats:${userId}:topTracks:v2:${range}:${limit}`,
     rangeTtl(range),
     async () => {
       const rows = await db.$queryRawUnsafe<TopTrackRow[]>(
         `SELECT e."trackId" AS track_id,
                 COUNT(*)::int AS plays,
-                COALESCE(SUM(t."durationMs"), 0)::bigint AS total_ms,
+                COALESCE(SUM(COALESCE(e."msPlayed", t."durationMs", 0)), 0)::bigint AS total_ms,
                 MAX(e."playedAt") AS last_played_at
          FROM listening_events e
          LEFT JOIN tracks t ON t.id = e."trackId"
@@ -621,7 +629,7 @@ export async function getTopArtists(
         return {
           id: r.artist_id,
           name,
-          imageUrl: a?.imageUrl ?? null,
+          imageUrl: a?.imageUrl || null,
           genres: a?.genres ?? [],
           plays: r.plays,
           uniqueTracks: r.unique_tracks,
@@ -835,7 +843,7 @@ export async function getEventsBetween(
     where: { userId, playedAt: { gte: from, lt: to } },
     orderBy: { playedAt: 'desc' },
     take: limit,
-    select: { id: true, trackId: true, playedAt: true },
+    select: { id: true, trackId: true, playedAt: true, msPlayed: true },
   });
   const trackIds = [...new Set(rows.map((r) => r.trackId))];
   const tracks = await db.track.findMany({
@@ -851,6 +859,7 @@ export async function getEventsBetween(
     return {
       id: String(row.id),
       playedAt: row.playedAt.toISOString(),
+      msPlayed: row.msPlayed,
       track: {
         id: row.trackId,
         name: t?.name ?? 'Unknown track',
@@ -878,7 +887,7 @@ export async function getRecentlyAddedTracks(
   limit: number
 ): Promise<TopTrack[]> {
   return cached<TopTrack[]>(
-    `stats:${userId}:recentlyAdded:${limit}`,
+    `stats:${userId}:recentlyAdded:v2:${limit}`,
     300,
     async () => {
       const rows = await db.$queryRawUnsafe<{
@@ -887,7 +896,7 @@ export async function getRecentlyAddedTracks(
         `SELECT e."trackId" AS track_id,
                 MIN(e."playedAt") AS first_played_at,
                 COUNT(*)::int AS plays,
-                COALESCE(SUM(t."durationMs"), 0)::bigint AS total_ms
+                COALESCE(SUM(COALESCE(e."msPlayed", t."durationMs", 0)), 0)::bigint AS total_ms
          FROM listening_events e
          LEFT JOIN tracks t ON t.id = e."trackId"
          WHERE e."userId" = $1
@@ -944,23 +953,21 @@ export async function getDiscoveryTrail(
   limit: number
 ): Promise<DiscoveryEntry[]> {
   return cached<DiscoveryEntry[]>(
-    `stats:${userId}:discoveryTrail:${limit}`,
+    `stats:${userId}:discoveryTrail:v2:${limit}`,
     600,
     async () => {
       const rows = await db.$queryRawUnsafe<{
-        artist_id: string; first_heard_at: Date; plays: number;
+        artist_id: string; artist_name: string | null; first_heard_at: Date; plays: number;
       }[]>(
-        `SELECT artist_id,
-                MIN("playedAt") AS first_heard_at,
+        `SELECT u.artist_id,
+                MAX(u.artist_name) AS artist_name,
+                MIN(e."playedAt") AS first_heard_at,
                 COUNT(*)::int AS plays
-         FROM (
-           SELECT UNNEST(t."artistIds") AS artist_id, e."playedAt"
-           FROM listening_events e
-           JOIN tracks t ON t.id = e."trackId"
-           WHERE e."userId" = $1
-         ) x
-         WHERE artist_id IS NOT NULL AND artist_id != ''
-         GROUP BY artist_id
+         FROM listening_events e
+         JOIN tracks t ON t.id = e."trackId"
+         CROSS JOIN LATERAL UNNEST(t."artistIds", t."artistNames") AS u(artist_id, artist_name)
+         WHERE e."userId" = $1 AND u.artist_id IS NOT NULL AND u.artist_id != ''
+         GROUP BY u.artist_id
          ORDER BY first_heard_at DESC
          LIMIT $2`,
         userId,
@@ -976,8 +983,8 @@ export async function getDiscoveryTrail(
         const a = byId.get(r.artist_id);
         return {
           id: r.artist_id,
-          name: a?.name ?? 'Unknown artist',
-          imageUrl: a?.imageUrl ?? null,
+          name: a?.name ?? r.artist_name ?? 'Unknown artist',
+          imageUrl: a?.imageUrl || null,
           genres: a?.genres ?? [],
           firstHeardAt: r.first_heard_at.toISOString(),
           plays: r.plays,
@@ -995,17 +1002,17 @@ export async function getNewArtistsThisMonth(
   limit: number
 ): Promise<DiscoveryEntry[]> {
   return cached<DiscoveryEntry[]>(
-    `stats:${userId}:newArtistsThisMonth:${tz}:${limit}`,
+    `stats:${userId}:newArtistsThisMonth:v2:${tz}:${limit}`,
     600,
     async () => {
       const rows = await db.$queryRawUnsafe<{
-        artist_id: string; first_heard_at: Date; plays: number;
+        artist_id: string; artist_name: string | null; first_heard_at: Date; plays: number;
       }[]>(
         `WITH first_heard AS (
-           SELECT artist_id, MIN("playedAt") AS first_heard_at,
+           SELECT artist_id, MAX(artist_name) AS artist_name, MIN("playedAt") AS first_heard_at,
                   SUM(plays_in_month)::int AS plays
            FROM (
-             SELECT UNNEST(t."artistIds") AS artist_id,
+             SELECT u.artist_id, u.artist_name,
                     e."playedAt",
                     CASE
                       WHEN (e."playedAt" AT TIME ZONE 'UTC' AT TIME ZONE $2)
@@ -1014,12 +1021,13 @@ export async function getNewArtistsThisMonth(
                     END AS plays_in_month
              FROM listening_events e
              JOIN tracks t ON t.id = e."trackId"
+             CROSS JOIN LATERAL UNNEST(t."artistIds", t."artistNames") AS u(artist_id, artist_name)
              WHERE e."userId" = $1
            ) x
            WHERE artist_id IS NOT NULL AND artist_id != ''
            GROUP BY artist_id
          )
-         SELECT artist_id, first_heard_at, plays
+         SELECT artist_id, artist_name, first_heard_at, plays
          FROM first_heard
          WHERE (first_heard_at AT TIME ZONE 'UTC' AT TIME ZONE $2)
                >= date_trunc('month', (now() AT TIME ZONE $2))
@@ -1039,8 +1047,8 @@ export async function getNewArtistsThisMonth(
         const a = byId.get(r.artist_id);
         return {
           id: r.artist_id,
-          name: a?.name ?? 'Unknown artist',
-          imageUrl: a?.imageUrl ?? null,
+          name: a?.name ?? r.artist_name ?? 'Unknown artist',
+          imageUrl: a?.imageUrl || null,
           genres: a?.genres ?? [],
           firstHeardAt: r.first_heard_at.toISOString(),
           plays: r.plays,
@@ -1067,7 +1075,7 @@ export async function getWeekdayWeekend(
 ): Promise<WeekdayWeekendStats> {
   const { range, from, to } = parsedRange;
   return cached<WeekdayWeekendStats>(
-    `stats:${userId}:weekdayWeekend:${range}:${tz}`,
+    `stats:${userId}:weekdayWeekend:v2:${range}:${tz}`,
     rangeTtl(range),
     async () => {
       // Postgres extract(dow) → 0=Sunday..6=Saturday. We rebase to 0=Monday.
@@ -1076,7 +1084,7 @@ export async function getWeekdayWeekend(
       }[]>(
         `SELECT EXTRACT(dow FROM (e."playedAt" AT TIME ZONE 'UTC' AT TIME ZONE $4))::int AS dow,
                 COUNT(*)::int AS plays,
-                COALESCE(SUM(t."durationMs"), 0)::bigint AS total_ms
+                COALESCE(SUM(COALESCE(e."msPlayed", t."durationMs", 0)), 0)::bigint AS total_ms
          FROM listening_events e
          LEFT JOIN tracks t ON t.id = e."trackId"
          WHERE e."userId" = $1 AND e."playedAt" >= $2 AND e."playedAt" < $3
@@ -1294,4 +1302,134 @@ export async function getMoodPoints(
       return points;
     }
   );
+}
+
+// ─── Previous period (for "vs the four weeks before" comparisons) ───────────
+
+export interface PeriodTotals {
+  plays:        number;
+  ms:           number;
+  uniqueTracks: number;
+  /** ISO bounds of the window the totals cover. */
+  from:         string;
+  to:           string;
+}
+
+/**
+ * Totals for the window immediately before `parsedRange`, of the same
+ * length. Returns null when there is nothing to compare against: the
+ * all-time range, or history that doesn't reach back far enough to cover
+ * the earlier window (a half-covered window would make every figure look
+ * like dramatic growth).
+ */
+export async function getPreviousPeriod(
+  userId: string,
+  parsedRange: ParsedRange
+): Promise<PeriodTotals | null> {
+  const { range, from, to } = parsedRange;
+  if (range === 'all') return null;
+  const span = to.getTime() - from.getTime();
+  const prevFrom = new Date(from.getTime() - span);
+
+  return cached<PeriodTotals | { none: true }>(
+    `stats:${userId}:previousPeriod:${range}`,
+    rangeTtl(range),
+    async () => {
+      const [row] = await db.$queryRawUnsafe<
+        { plays: number; total_ms: number | null; unique_tracks: number; earliest: Date | null }[]
+      >(
+        `SELECT
+           COUNT(*) FILTER (WHERE e."playedAt" >= $2 AND e."playedAt" < $3)::int AS plays,
+           COALESCE(SUM(COALESCE(e."msPlayed", t."durationMs", 0))
+             FILTER (WHERE e."playedAt" >= $2 AND e."playedAt" < $3), 0)::bigint AS total_ms,
+           COUNT(DISTINCT e."trackId")
+             FILTER (WHERE e."playedAt" >= $2 AND e."playedAt" < $3)::int AS unique_tracks,
+           MIN(e."playedAt") AS earliest
+         FROM listening_events e
+         LEFT JOIN tracks t ON t.id = e."trackId"
+         WHERE e."userId" = $1 AND e."playedAt" < $3`,
+        userId,
+        prevFrom,
+        from
+      );
+      // A day of slack: a window that starts a few hours before the first
+      // recorded play is still a fair comparison.
+      const covered =
+        row?.earliest != null &&
+        new Date(row.earliest).getTime() <= prevFrom.getTime() + 86_400_000;
+      if (!row || !covered || row.plays === 0) return { none: true };
+      return {
+        plays: row.plays,
+        ms: Number(row.total_ms ?? 0),
+        uniqueTracks: row.unique_tracks,
+        from: prevFrom.toISOString(),
+        to: from.toISOString(),
+      };
+    }
+  ).then((v) => ('none' in v ? null : v));
+}
+
+// ─── Daily counts (calendar) ─────────────────────────────────────────────────
+
+async function queryDailyCounts(
+  userId: string,
+  tz: string,
+  since: Date | null
+): Promise<DayCount[]> {
+  const rows = await db.$queryRawUnsafe<{ day: string; plays: number; total_ms: number | null }[]>(
+    `SELECT to_char(date_trunc('day', e."playedAt" AT TIME ZONE 'UTC' AT TIME ZONE $2), 'YYYY-MM-DD') AS day,
+            COUNT(*)::int AS plays,
+            COALESCE(SUM(COALESCE(e."msPlayed", t."durationMs", 0)), 0)::bigint AS total_ms
+     FROM listening_events e
+     LEFT JOIN tracks t ON t.id = e."trackId"
+     WHERE e."userId" = $1 ${since ? 'AND e."playedAt" >= $3' : ''}
+     GROUP BY 1
+     ORDER BY 1`,
+    ...(since ? [userId, tz, since] : [userId, tz])
+  );
+  return rows.map((r) => ({
+    date: r.day,
+    plays: r.plays,
+    mins: Math.round(Number(r.total_ms ?? 0) / 60_000),
+  }));
+}
+
+/**
+ * Plays per local calendar day for roughly the last `days` days. Days with
+ * no plays are simply absent. Feeds the History tab's year calendar.
+ */
+export async function getDailyCounts(
+  userId: string,
+  tz: string,
+  days = 378
+): Promise<DayCount[]> {
+  const safeDays = Math.max(7, Math.min(800, Math.floor(days)));
+  return cached<DayCount[]>(
+    `stats:${userId}:dailyCounts:${safeDays}:${tz}`,
+    300,
+    () => queryDailyCounts(userId, tz, new Date(Date.now() - (safeDays + 2) * 86_400_000))
+  );
+}
+
+// ─── Records (streaks, busiest day, how long the almanac has been kept) ─────
+
+export async function getListeningRecords(userId: string, tz: string): Promise<ListeningRecords> {
+  return cached<ListeningRecords>(
+    `stats:${userId}:records:${tz}`,
+    600,
+    async () => computeRecords(await queryDailyCounts(userId, tz, null), localDateString(new Date(), tz))
+  );
+}
+
+// ─── Estimated data flag ─────────────────────────────────────────────────────
+
+/** True while any of the user's plays are estimates rather than recorded. */
+export async function hasEstimatedPlays(userId: string): Promise<boolean> {
+  return cached<{ yes: boolean }>(`stats:${userId}:hasEstimated`, 300, async () => {
+    const found = await db.listeningEvent.findFirst({
+      where: { userId, source: 'synthetic' },
+      select: { id: true },
+    });
+    return { yes: found != null };
+  }).then((v) => v.yes);
 }

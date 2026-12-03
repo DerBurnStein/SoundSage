@@ -129,6 +129,7 @@ function TabCard({ item }: { item: TabIndexItem }) {
 
       <span
         aria-hidden="true"
+        className="tab-index-arrow"
         style={{
           fontFamily: 'var(--font-serif)',
           fontSize: 18,

@@ -9,6 +9,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { requireAuth } from '@/lib/session';
 import { db } from '@/lib/db';
+import { lastFmAvailable } from '@/lib/lastfm-scrobbles';
 import logger from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
@@ -18,6 +19,8 @@ export interface OnboardingState {
   choice: string | null;
   spotifyConnected: boolean;
   hasSyntheticData: boolean;
+  /** False when Last.fm is refusing this app's key; the import tab is hidden. */
+  lastfmAvailable: boolean;
 }
 
 export async function GET(): Promise<NextResponse<OnboardingState>> {
@@ -30,13 +33,14 @@ export async function GET(): Promise<NextResponse<OnboardingState>> {
   if (error) return error as NextResponse<OnboardingState>;
   const { userId } = session;
 
-  const [user, spotify, syntheticCount] = await Promise.all([
+  const [user, spotify, syntheticCount, lastfm] = await Promise.all([
     db.user.findUnique({
       where: { id: userId },
       select: { onboardingCompletedAt: true, onboardingChoice: true },
     }),
     db.spotifyAccount.findUnique({ where: { userId }, select: { userId: true } }),
     db.listeningEvent.count({ where: { userId, source: 'synthetic' } }),
+    lastFmAvailable().catch(() => false),
   ]);
 
   return NextResponse.json({
@@ -44,6 +48,7 @@ export async function GET(): Promise<NextResponse<OnboardingState>> {
     choice: user?.onboardingChoice ?? null,
     spotifyConnected: spotify != null,
     hasSyntheticData: syntheticCount > 0,
+    lastfmAvailable: lastfm,
   });
 }
 

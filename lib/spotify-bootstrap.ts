@@ -18,6 +18,7 @@
 import { db } from './db';
 import { spotifyGet, type SpotifyTrackDetails, type SpotifyArtistDetails } from './spotify';
 import { ensureFreshToken } from './spotify-tokens';
+import { upsertTracks, upsertArtists } from './catalog-write';
 import logger from './logger';
 
 export type TopRange = 'short_term' | 'medium_term' | 'long_term';
@@ -92,50 +93,31 @@ async function persistTopTracks(
   range: TopRange,
   items: SpotifyTrackDetails[]
 ): Promise<number> {
-  if (items.length === 0) return 0;
+  const valid = items.filter((t) => t && t.id);
+  if (valid.length === 0) return 0;
 
-  // Upserts run outside the transaction (50 sequential ops inside a single
-  // transaction blow past Prisma's default 5s timeout on slow Cloud SQL
-  // links — that's why artist snapshots were failing while track ones
-  // sometimes succeeded depending on latency). Each upsert is idempotent
-  // so atomicity isn't needed across them. The snapshot delete+insert is
-  // still wrapped in a single $transaction array so it's all-or-nothing.
-  for (const t of items) {
-    try {
-      await db.track.upsert({
-        where: { id: t.id },
-        create: {
-          id: t.id,
-          name: t.name,
-          artistNames: t.artists.map((a) => a.name),
-          artistIds: t.artists.map((a) => a.id),
-          albumName: t.album.name,
-          albumId: t.album.id,
-          imageUrl: t.album.images[0]?.url ?? null,
-          durationMs: t.duration_ms,
-        },
-        update: {
-          name: t.name,
-          artistNames: t.artists.map((a) => a.name),
-          artistIds: t.artists.map((a) => a.id),
-          albumName: t.album.name,
-          albumId: t.album.id,
-          imageUrl: t.album.images[0]?.url ?? null,
-          durationMs: t.duration_ms,
-        },
-      });
-    } catch (err) {
-      logger.warn(
-        { userId, trackId: t.id, err: String(err) },
-        'top-tracks upsert failed for one track (continuing)'
-      );
-    }
-  }
+  // Catalogue rows go in as one batch, outside the transaction — they are
+  // idempotent on their own. Only the snapshot swap needs to be atomic.
+  await upsertTracks(
+    valid.map((t) => ({
+      id: t.id,
+      name: t.name,
+      artistNames: (t.artists ?? []).map((a) => a.name),
+      artistIds: (t.artists ?? []).map((a) => a.id),
+      albumName: t.album?.name ?? null,
+      albumId: t.album?.id ?? null,
+      imageUrl: t.album?.images?.[0]?.url ?? null,
+      durationMs: t.duration_ms,
+    }))
+  );
+  await upsertArtists(
+    valid.flatMap((t) => (t.artists ?? []).filter((a) => a.id).map((a) => ({ id: a.id, name: a.name })))
+  );
 
   await db.$transaction([
     db.topTrackSnapshot.deleteMany({ where: { userId, range } }),
     db.topTrackSnapshot.createMany({
-      data: items.map((t, i) => ({
+      data: valid.map((t, i) => ({
         userId,
         range,
         rank: i + 1,
@@ -144,7 +126,7 @@ async function persistTopTracks(
     }),
   ]);
 
-  return items.length;
+  return valid.length;
 }
 
 async function persistTopArtists(
@@ -152,48 +134,24 @@ async function persistTopArtists(
   range: TopRange,
   items: SpotifyArtistDetails[]
 ): Promise<number> {
-  if (items.length === 0) return 0;
+  const valid = items.filter((a) => a && a.id);
+  if (valid.length === 0) return 0;
 
-  // Upsert artists OUTSIDE the transaction. Doing 50 sequential upserts
-  // inside a transaction can blow past Prisma's default 5-second window
-  // on a slow link to Cloud SQL. Each upsert is independently safe and
-  // idempotent, so they don't need transactional grouping. The snapshot
-  // replacement DOES need to be atomic, so that stays in a transaction.
-  for (const a of items) {
-    // Spotify occasionally omits `genres` and `images` from /me/top/artists
-    // responses (seen with collaboration-credited or remix-only accounts).
-    // Coerce to safe defaults so a partial payload doesn't 500 the upsert.
-    const genres = Array.isArray(a.genres) ? a.genres : [];
-    const images = Array.isArray(a.images) ? a.images : [];
-    try {
-      await db.artist.upsert({
-        where: { id: a.id },
-        create: {
-          id: a.id,
-          name: a.name,
-          imageUrl: images[0]?.url ?? null,
-          genres,
-          genresSynced: genres.length > 0,
-        },
-        update: {
-          name: a.name,
-          imageUrl: images[0]?.url ?? null,
-          ...(genres.length > 0 ? { genres, genresSynced: true } : {}),
-        },
-      });
-    } catch (err) {
-      // Don't let one bad artist stop the rest; log and continue.
-      logger.warn(
-        { userId, artistId: a.id, err: String(err) },
-        'top-artists upsert failed for one artist (continuing)'
-      );
-    }
-  }
+  // Spotify no longer includes genres here (and sometimes omits images);
+  // pass genres only when present so stored ones are never blanked. The
+  // enrichment batches look genres up separately.
+  await upsertArtists(
+    valid.map((a) => {
+      const genres = Array.isArray(a.genres) && a.genres.length > 0 ? a.genres : undefined;
+      const images = Array.isArray(a.images) ? a.images : [];
+      return { id: a.id, name: a.name, imageUrl: images[0]?.url ?? null, genres };
+    })
+  );
 
   await db.$transaction([
     db.topArtistSnapshot.deleteMany({ where: { userId, range } }),
     db.topArtistSnapshot.createMany({
-      data: items.map((a, i) => ({
+      data: valid.map((a, i) => ({
         userId,
         range,
         rank: i + 1,
@@ -202,7 +160,7 @@ async function persistTopArtists(
     }),
   ]);
 
-  return items.length;
+  return valid.length;
 }
 
 /**

@@ -10,17 +10,20 @@ SoundSage records what you've been listening to on Spotify and renders the patte
 ## What's here
 
 - **Five tabs**, each with its own colour palette and section motifs:
-  - **Overview** (washi cream / vermilion) — lede, KPIs, daily/hourly/genre charts, top tracks + artists
-  - **History** (Hokusai blue / gold) — chronological play log, today / yesterday / week views
+  - **Overview** (washi cream / vermilion) — lede with change against the previous period, KPIs, daily/hourly/genre charts, top tracks + artists with artwork, streaks and records
+  - **History** (Hokusai blue / gold) — a year calendar (one square per day), a page for any single day, today / yesterday / week views
   - **Patterns** (sakura rose / plum) — weekday-vs-weekend split, time-of-day ratios, seasonal genre shifts, audio-feature mood clusters
   - **Tracks** (kraft paper / torii red) — full track rankings, multiple time windows, recently-added
   - **Artists** (gold leaf / lacquer black) — artist rankings, discovery trail, genres orbited
 - **Real-time NowPlaying widget** — polls Spotify's `currently-playing` and *promotes* track-end transitions into `ListeningEvent` rows immediately, closing the 30-90s lag in Spotify's `recently-played` indexer
 - **First-login onboarding** — pick how to populate the dashboard:
-  1. **Spotify Extended Streaming History ZIP** (most accurate, requires ~30-day request to Spotify)
-  2. **Last.FM scrobble import** (instant, accurate, if the user already scrobbles)
-  3. **Synthetic data engine** (instant, marked as estimate, replaced when real data arrives)
-- **Demo mode** — anonymous visitors hit `/demo/start` and explore a populated dashboard backed by a pre-seeded public user, no Google/Spotify account required
+  1. **Synthetic data engine** (instant, marked as an estimate on the overview, replaced when real data arrives)
+  2. **Spotify Extended Streaming History ZIP** (most accurate, requires ~30-day request to Spotify)
+  3. **Last.fm scrobble import** — only offered while Last.fm's API accepts the app's key. As of December 2026 it answers every call with "Pro subscription required", so the option hides itself (`lastFmAvailable()`).
+- **Demo mode** — anonymous visitors hit `/demo/start` and explore a live dashboard: a generated listener whose history is extended every few minutes, with a simulated now-playing. No Google/Spotify account required, and nothing depends on a real user's data.
+- **Landing page** for signed-out visitors, with live figures from the demo
+- **Export** — Settings → Download my history (CSV; `/api/account/export?format=json` for JSON)
+- **Genres, portraits and artwork** filled in by resumable enrichment batches (see below)
 - **Mobile-responsive** layout — masthead, tabs, charts, and lists all collapse correctly down to ~360px viewports
 - **Vermilion 聴 favicon** that ties the brand identity to the in-app hanko stamp
 
@@ -36,7 +39,8 @@ SoundSage records what you've been listening to on Spotify and renders the patte
 | Database | Cloud SQL Postgres 15 (Unix socket via Cloud SQL Auth Proxy) |
 | ORM | Prisma 5 |
 | Cache + sync progress + Last.FM rate-limit | Upstash Redis (`rediss://`, TLS) |
-| Periodic sync | Cloud Scheduler `*/15 * * * *` → Cloud Run `/api/tasks/sync-all` → enqueues per-user Cloud Tasks |
+| Periodic sync | Cloud Scheduler `*/15 * * * *` → Cloud Run `/api/tasks/sync-all`, which syncs due accounts, tops up the demo and runs an enrichment batch — all inside the request. (If `CLOUD_TASKS_QUEUE` is set it enqueues one Cloud Task per user instead.) |
+| Genres | MusicBrainz (fine-grained, filtered to its own genre vocabulary) with Deezer as a coarse fallback. Spotify no longer returns genres. |
 | Hosting | Cloud Run, scale-to-zero, custom domain `soundsage.dev` with managed SSL |
 | Errors | Sentry (server + client) |
 | Secrets | Google Secret Manager (mounted as env vars on Cloud Run) |
@@ -68,6 +72,7 @@ SpotifyAccount (1:1 with User)
 ListeningEvent
   userId, trackId, playedAt, msPlayed
   source: 'recently_played' | 'currently_playing' | 'extended_history' | 'lastfm_import' | 'synthetic'
+  msPlayed — how long the play lasted; all "listening time" figures sum this (track length only as a fallback)
   @@unique([userId, trackId, playedAt])
   @@index([userId, playedAt(sort: Desc)])
 
@@ -77,7 +82,20 @@ TopTrackSnapshot   userId, range ∈ {short_term, medium_term, long_term}, rank,
 TopArtistSnapshot  userId, range, rank, artistId
 ```
 
-The `source` column is the audit trail that makes it safe to ingest real data later: every ESH/Last.FM import deletes synthetic events for that user before persisting its own.
+The `source` column is the audit trail that makes it safe to ingest real data later: every ESH/Last.fm import deletes synthetic events for that user before persisting its own.
+
+`User.timezone` is reported by the browser (`components/TimezoneSync.tsx` → `POST /api/account/timezone`). Every day boundary, hour-of-day figure and streak is computed in it.
+
+Artists known only by name (history imports carry no artist ids) get a placeholder id of the form `n:<normalised-name>` so the artist charts work immediately; enrichment replaces placeholders with real Spotify ids.
+
+---
+
+## Tests
+
+```bash
+npm test            # unit tests (vitest) — pure logic: demo engine, streaks, genres, mood, dates
+npm run test:e2e    # browser tests (Playwright) against the demo; needs docker compose up
+```
 
 ---
 
@@ -112,7 +130,9 @@ Located in `scripts/`. Each runs against a `DATABASE_URL` you set in the shell, 
 
 | Script | What it does |
 |---|---|
-| `seed-demo-user.mjs <sourceUserId>` | Copies snapshots + listening events from a real user into the public `demo-public-2026` account so anonymous visitors get a populated dashboard. |
+| `seed-demo.ts [--reset]` | Seeds or tops up the public demo account from the built-in catalogue. Production does this on its own; `--reset` regenerates the whole window. |
+| `build-demo-catalog.mjs` | Rebuilds `lib/demo/catalog.json` (the demo's albums, artwork and genres) from Spotify's public catalogue. Only needed to change the demo's taste. |
+| `render-brand-assets.mjs` | Re-renders `public/og.png` and the PNG icons. |
 | `regen-synthetic.mjs <userId>` | Re-runs the synthetic engine for one user and prints distribution diagnostics (top track share, top artist share, daily variance, hour-of-day histogram) to verify caps are holding. |
 | `run-bootstrap.mjs <userId>` | One-off invocation of `bootstrapTopItems()` for diagnosis. |
 | `count-snapshots.mjs` | Diagnostic — dumps snapshot row counts and Spotify account state. |
@@ -152,9 +172,22 @@ When a user picks "Estimate" in onboarding, `lib/synthetic-history.ts` generates
 4. **Hour-of-day** — 24-bucket fingerprint smoothed with circular gaussian (σ ≈ 1.6h), blended 75% generic / 25% user, three peaks (morning / lunch / evening)
 5. **Completion** — 78% near-full, 17% partial, 5% skipped (≥30s)
 6. **Caps** — per-track ≤ 4% of total plays, per-artist ≤ 38% (rejection sampling during step 3)
-7. **Pool** — top tracks (3 ranges × 50) + top artists' top-tracks + saved tracks, ~180 unique items
+7. **Pool** — top tracks (3 ranges × 50) + songs from a release by each top artist + saved tracks
 
-Verification on the seeded demo user shows top-track share 2.04%, top-artist share 3.81%, daily distribution p10=17 / p50=37 / p90=75, three-peak hour curve.
+Hours are sampled on the listener's own clock (their stored timezone) and nothing is generated in the future.
+
+---
+
+## Enrichment (genres, portraits, artwork)
+
+Plays arrive without genres (Spotify removed them from artist objects) and history imports arrive as bare names. `lib/enrichment.ts` fills in the rest in short, resumable batches, most-played first:
+
+1. make sure every played track's artists have a row;
+2. resolve placeholder artists from imports to real Spotify ids (one track lookup settles an artist everywhere);
+3. look up genres by artist name — `lib/genres`: MusicBrainz tags filtered to its genre vocabulary, Deezer as fallback, with pacing and a cool-down when MusicBrainz pushes back;
+4. fetch missing artist portraits and track artwork/durations with the app's own Spotify token.
+
+Batches run **inside requests**, never as detached background work: Cloud Run only gives a container CPU while it is answering a request. The browser loops on `POST /api/enrich` while there is work for the signed-in user (`components/EnrichmentRunner.tsx`), and the 15-minute cron runs a batch for everyone. The same rule is why the ZIP import runs inside the upload request and why connecting Spotify waits for the first sync before redirecting.
 
 ---
 
@@ -162,7 +195,9 @@ Verification on the seeded demo user shows top-track share 2.04%, top-artist sha
 
 - `/demo/start` — sets `soundsage_demo=1` cookie (HttpOnly, SameSite=Lax, Secure, 30d) and redirects to `/`
 - `/demo/exit` — deletes the cookie and redirects to `/`
-- `lib/auth.ts` wraps NextAuth's `auth()` — when the demo cookie is present, returns a synthetic session pointing at `DEMO_USER_ID = 'demo-public-2026'`
+- `lib/auth.ts` wraps NextAuth's `auth()` — when the demo cookie is present, returns a synthetic session pointing at `DEMO_USER_ID = 'demo-public-2026'`. `/api/auth/session` answers with the same session so client components agree with the server.
+- `lib/demo/engine.ts` is a deterministic generator: given a calendar day it returns that day's plays for the demo listener. `lib/demo/index.ts` asks it for everything since the newest stored play and inserts the result (`ensureDemo()`), pruning plays older than ~18 months. It runs from the cron, on demo requests (throttled) and when the demo's now-playing widget sees a track end — so the demo never goes stale and never depends on a real account.
+- `lib/demo/catalog.json` is the static catalogue (97 artists, ~1,400 tracks with artwork and curated genres) the generator draws from
 - `requireAuth({ allowDemo: true })` opts read endpoints into demo support; the default rejects demo with 403
 - The vermilion banner is server-rendered when `session.demo === true`
 - **Important**: the demo banner's "Sign in to track your own" link uses a plain `<a>` rather than `next/link` because `<Link>` automatically prefetches its destination on render, which would silently fire `/demo/exit` and clear the cookie ~270ms after the page loaded.

@@ -67,3 +67,6 @@ prisma/migrations/.shadow
 
 # ─── Claude Code local state ───────────────────────────────────────────────
 .claude
+
+# Local scratch space
+.scratch

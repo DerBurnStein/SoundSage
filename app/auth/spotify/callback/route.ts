@@ -3,7 +3,15 @@ import { redis } from '@/lib/redis';
 import { encrypt } from '@/lib/crypto';
 import { exchangeCodeForTokens, spotifyGet, type SpotifyUser } from '@/lib/spotify';
 import { db } from '@/lib/db';
+import { bootstrapTopItems } from '@/lib/spotify-bootstrap';
+import { incrementalSync } from '@/lib/sync';
 import logger from '@/lib/logger';
+
+export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
+
+// How long the redirect back to the dashboard may wait on first-run setup.
+const SETUP_BUDGET_MS = 12_000;
 
 export async function GET(req: NextRequest): Promise<NextResponse> {
   const { searchParams } = new URL(req.url);
@@ -119,17 +127,26 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
 
   logger.info({ userId: pkce.userId, spotifyUserId: spotifyUser.id }, 'Spotify connected');
 
-  // Fire-and-forget: prime the dashboard with Spotify-side aggregates so the
-  // user sees populated Tracks/Artists/Patterns tabs immediately instead of
-  // waiting weeks for raw events to accumulate. Bootstrap takes ~2-4s for
-  // 6 endpoint calls — well under the time the user spends getting back to
-  // the dashboard, so the snapshot is usually written before first render.
-  // Failures are logged but don't block the connect flow.
-  import('@/lib/spotify-bootstrap')
-    .then(({ bootstrapTopItems }) => bootstrapTopItems(pkce.userId))
-    .catch((err) =>
-      logger.warn({ userId: pkce.userId, err: String(err) }, 'Top-items bootstrap failed (non-fatal)')
-    );
+  // First-run setup, done before the redirect so the dashboard the user
+  // lands on already has something in it:
+  //   • the first sync (their last ~50 plays), and
+  //   • Spotify's own top tracks / artists, which fill the charts until
+  //     enough history has accumulated.
+  // Both used to be left running after the response, which on Cloud Run
+  // means "paused until someone makes another request" — new users sat on
+  // a "gathering your plays" screen until the next scheduled sync. The
+  // wait is capped; anything unfinished is picked up by the next sync.
+  const setup = Promise.allSettled([
+    incrementalSync(pkce.userId, false),
+    bootstrapTopItems(pkce.userId),
+  ]).then((results) => {
+    for (const r of results) {
+      if (r.status === 'rejected') {
+        logger.warn({ userId: pkce.userId, err: String(r.reason) }, 'Spotify connect: setup step failed (non-fatal)');
+      }
+    }
+  });
+  await Promise.race([setup, new Promise((r) => setTimeout(r, SETUP_BUDGET_MS))]);
 
   // Redirect back to the app origin (NEXTAUTH_URL = localhost in dev, real domain in prod).
   // We can't redirect to req.url's origin here because Spotify sent us to 127.0.0.1

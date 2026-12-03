@@ -8,7 +8,8 @@
 
 'use client';
 
-import { Suspense, useTransition } from 'react';
+import { Suspense, useEffect, useRef, useState, useTransition } from 'react';
+import { useSession } from 'next-auth/react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Mono, pad2 } from './primitives';
@@ -30,6 +31,7 @@ const NAV_ITEMS: { id: TabId; label: string }[] = [
 ];
 
 const TIME_RANGES: { id: TimeRange; label: string }[] = [
+  { id: '7d',  label: '7 days'   },
   { id: '4w',  label: '4 weeks'  },
   { id: '6m',  label: '6 months' },
   { id: '1y',  label: '1 year'   },
@@ -40,17 +42,61 @@ const TIME_RANGES: { id: TimeRange; label: string }[] = [
 // Masthead
 // ─────────────────────────────────────────────────────
 interface MastheadProps {
+  /** Today's date as the server formatted it (in the listener's timezone when known). */
   today: string;
+  /**
+   * True when the server had no timezone to go on (signed-out visitors).
+   * The date is then re-read from the browser's clock after mount.
+   */
+  localizeDate?: boolean;
+  /** Edition line for the almanac strip, e.g. "Vol. III · No. 49 · Winter". */
+  edition: { label: string };
 }
-export function Masthead({ today }: MastheadProps) {
+export function Masthead({ today, edition, localizeDate }: MastheadProps) {
   const pathname = usePathname();
-  const activeTab = (pathname.replace('/', '') || 'overview') as TabId;
+  const [dateText, setDateText] = useState(today);
+  useEffect(() => {
+    if (!localizeDate) {
+      setDateText(today);
+      return;
+    }
+    setDateText(
+      new Date().toLocaleDateString('en-US', {
+        weekday: 'long',
+        month: 'long',
+        day: 'numeric',
+        year: 'numeric',
+      })
+    );
+  }, [today, localizeDate]);
+
+  // On narrow screens the whole masthead is too tall to keep pinned, so
+  // only the tab and range rows stay stuck: the header sticks at a negative
+  // offset equal to everything above the nav row (see .masthead in
+  // globals.css). That height depends on breakpoints and the demo banner,
+  // so it is measured rather than hard-coded.
+  const headerRef = useRef<HTMLElement>(null);
+  const navRowRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const header = headerRef.current;
+    const navRow = navRowRef.current;
+    if (!header || !navRow) return;
+    const measure = () => {
+      header.style.setProperty('--masthead-collapse', `${navRow.offsetTop}px`);
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(header);
+    return () => observer.disconnect();
+  }, []);
+  const activeTab = (pathname.split('/')[1] || 'overview') as TabId;
 
   return (
-    <header style={{
+    <header ref={headerRef} className="masthead" style={{
       borderBottom: '1px solid var(--rule)',
       background: 'var(--paper)',
-      position: 'sticky', top: 0, zIndex: 50,
+      position: 'sticky', zIndex: 50,
     }}>
       {/* Almanac top bar */}
       <div className="masthead-almanac-bar" style={{
@@ -60,9 +106,9 @@ export function Masthead({ today }: MastheadProps) {
         fontFamily: 'var(--font-mono)', fontSize: 10,
         letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--muted)',
       }}>
-        <span className="masthead-almanac-vol">Vol. III · No. 17 · Spring</span>
+        <span className="masthead-almanac-vol">{edition.label}</span>
         <span className="masthead-almanac-tagline">聴 · A Listening Almanac · 録</span>
-        <span>{today}</span>
+        <time>{dateText}</time>
       </div>
 
       {/* Logo + now-playing + connection pill, all on one row */}
@@ -70,9 +116,13 @@ export function Masthead({ today }: MastheadProps) {
         display: 'flex', alignItems: 'center', justifyContent: 'space-between',
         padding: '22px 28px 18px', gap: 24,
       }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 18, flexShrink: 0 }}>
+        <Link
+          href="/"
+          aria-label="SoundSage — overview"
+          style={{ display: 'flex', alignItems: 'center', gap: 18, flexShrink: 0, textDecoration: 'none' }}
+        >
           {/* Hanko seal mark — 聴 = "to listen" */}
-          <div className="masthead-hanko" style={{
+          <div className="masthead-hanko" aria-hidden="true" style={{
             width: 56, height: 56,
             background: 'var(--seal)', color: 'var(--paper)',
             display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -101,7 +151,7 @@ export function Masthead({ today }: MastheadProps) {
               a record of the things you have been hearing
             </span>
           </div>
-        </div>
+        </Link>
 
         {/* Now-playing widget — fills the middle when active, collapses
             to nothing when idle so the row stays clean. Hidden below the
@@ -145,15 +195,16 @@ export function Masthead({ today }: MastheadProps) {
       <OnboardingModal />
 
       {/* Tab nav + time-range picker */}
-      <div className="masthead-nav-row" style={{
+      <div ref={navRowRef} className="masthead-nav-row" style={{
         display: 'flex', alignItems: 'stretch',
         borderTop: '1px solid var(--rule)', padding: '0 16px',
       }}>
-        <div className="masthead-tabs" style={{ display: 'flex', minWidth: 0, overflowX: 'auto' }}>
+        <nav aria-label="Sections" className="masthead-tabs" style={{ display: 'flex', minWidth: 0, overflowX: 'auto' }}>
           {NAV_ITEMS.map((n, i) => (
             <Link
               key={n.id}
               href={n.id === 'overview' ? '/' : `/${n.id}`}
+              aria-current={activeTab === n.id ? 'page' : undefined}
               style={{
                 border: 'none', textDecoration: 'none',
                 background: activeTab === n.id ? 'var(--ink)' : 'transparent',
@@ -170,7 +221,7 @@ export function Masthead({ today }: MastheadProps) {
               {n.label}
             </Link>
           ))}
-        </div>
+        </nav>
 
         <div className="masthead-nav-spacer" style={{ flex: 1 }} />
         {/* `display: flex` so the picker inside stretches to the nav row's
@@ -195,6 +246,7 @@ export function Masthead({ today }: MastheadProps) {
 // Reads/writes `?range=` search param; parent pages consume it.
 // ─────────────────────────────────────────────────────
 function TimeRangePicker() {
+  const { status } = useSession();
   const searchParams = useSearchParams();
   const router       = useRouter();
   const pathname     = usePathname();
@@ -204,7 +256,14 @@ function TimeRangePicker() {
                     || pathname === '/patterns'
                     || pathname === '/tracks'
                     || pathname === '/artists';
-  const inert        = !onRangeRoute || searchParams.has('view');
+  // Sub-views pin their own window, except the two Patterns views that are
+  // explicitly "over the selected range".
+  const view         = searchParams.get('view');
+  const rangedView   = pathname === '/patterns' && (view === 'weekday-weekend' || view === 'time-of-day');
+  const inert        = !onRangeRoute || (view !== null && !rangedView) || searchParams.has('day');
+
+  // Signed-out visitors have no dashboard for a range to apply to.
+  if (status === 'unauthenticated') return null;
 
   function setRange(r: TimeRange) {
     if (inert) return;
@@ -217,6 +276,8 @@ function TimeRangePicker() {
 
   return (
     <div
+      role="group"
+      aria-label="Time range"
       style={{
         display: 'flex',
         alignItems: 'stretch',
@@ -233,7 +294,7 @@ function TimeRangePicker() {
             key={r.id}
             onClick={() => setRange(r.id)}
             disabled={inert}
-            aria-disabled={inert}
+            aria-pressed={isActive}
             style={{
               border: 'none',
               background: isActive ? 'var(--paper-3)' : 'transparent',
@@ -241,6 +302,7 @@ function TimeRangePicker() {
               fontFamily: 'var(--font-sans)', fontSize: 11,
               fontWeight: isActive ? 600 : 400,
               padding: '0 14px',
+              whiteSpace: 'nowrap',
               cursor: inert ? 'not-allowed' : 'pointer',
               opacity: inert ? 0.45 : 1,
               borderRight: i < TIME_RANGES.length - 1 ? '1px solid var(--rule)' : 'none',

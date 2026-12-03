@@ -2,6 +2,7 @@ import { db } from './db';
 import { redis } from './redis';
 import { invalidatePrefix } from './cache';
 import { parseSpotifyHistoryZip, type ParsedHistoryEvent, type ParseStats } from './import-parser';
+import { placeholderArtistId, isPlaceholderArtistId } from './artist-ids';
 import logger from './logger';
 
 // ─── Job state in Redis ───────────────────────────────────────────────────────
@@ -50,8 +51,9 @@ function importKey(jobId: string): string {
 
 /**
  * Streams a Spotify Extended History ZIP into the user's listening_events
- * + tracks tables. Designed to be invoked fire-and-forget so the upload
- * endpoint can return a jobId immediately.
+ * + tracks tables, writing progress to Redis as it goes. The upload route
+ * awaits this — the request stays open for the duration so the work keeps
+ * its CPU — while the browser polls the job's progress in parallel.
  *
  * Idempotent across re-uploads of the same export — the unique index on
  * (userId, trackId, playedAt) silently dedupes.
@@ -99,6 +101,17 @@ export async function runImport(
       },
     });
 
+    // The most common mistake: uploading Spotify's ordinary "Account data"
+    // export, which has no extended-history files in it at all. Reporting
+    // "imported 0 plays" for that would look like a bug.
+    if (finalStats.filesProcessed === 0) {
+      throw new ImportProblem(
+        "This ZIP has no extended streaming history in it. Spotify's regular " +
+          '"Account data" export is a different file — request "Extended ' +
+          'streaming history" on the privacy page and upload that ZIP.'
+      );
+    }
+
     const final: ImportJobState = {
       ...mergeStats(start, finalStats, inserted),
       status: 'complete',
@@ -125,10 +138,18 @@ export async function runImport(
       ...start,
       status: 'failed',
       completedAt: new Date().toISOString(),
-      errorMessage: String(err),
+      errorMessage:
+        err instanceof ImportProblem
+          ? err.message
+          : err instanceof Error && /end of central directory|invalid|FILE_ENDED/i.test(err.message)
+            ? 'That file is not a readable ZIP archive.'
+            : 'The archive could not be read. Check that it is the ZIP Spotify emailed you.',
     });
   }
 }
+
+/** A failure whose message is written for the person uploading. */
+class ImportProblem extends Error {}
 
 function mergeStats(base: ImportJobState, stats: ParseStats, inserted: number): ImportJobState {
   return {
@@ -165,6 +186,36 @@ async function persistBatch(
     }
   }
 
+  // The export names each play's artist but carries no artist id. Without
+  // one the artist charts have nothing to group by, so every artist gets an
+  // id up front: the real Spotify id when we already know an artist by
+  // exactly that name, otherwise a placeholder derived from the name.
+  // Enrichment later swaps placeholders for real ids (lib/enrichment.ts).
+  const artistNames = [...new Set(Array.from(trackById.values()).map((t) => t.artistName))];
+  const known = await db.artist.findMany({
+    where: { name: { in: artistNames } },
+    select: { id: true, name: true, imageUrl: true },
+  });
+  const idByName = new Map<string, string>();
+  for (const a of known) {
+    const current = idByName.get(a.name);
+    // Prefer a real artist over a placeholder, and one with a portrait
+    // over one without, when several rows share the name.
+    const better =
+      !current ||
+      (isPlaceholderArtistId(current) && !isPlaceholderArtistId(a.id)) ||
+      (!isPlaceholderArtistId(a.id) && !!a.imageUrl);
+    if (better) idByName.set(a.name, a.id);
+  }
+  const artistIdFor = (name: string) => idByName.get(name) ?? placeholderArtistId(name);
+
+  await db.artist.createMany({
+    data: artistNames
+      .filter((name) => !idByName.has(name))
+      .map((name) => ({ id: placeholderArtistId(name), name })),
+    skipDuplicates: true,
+  });
+
   // Upsert tracks first so the LEFT JOIN in dashboard queries finds them.
   // Don't overwrite existing rows that might already have richer data
   // (artistIds, albumId, imageUrl) from a recently-played sync.
@@ -173,12 +224,27 @@ async function persistBatch(
       id: t.id,
       name: t.name,
       artistNames: [t.artistName],
-      artistIds: [], // ZIP doesn't include artist IDs; track-backfill fills these
+      artistIds: [artistIdFor(t.artistName)],
       albumName: t.albumName || null,
       durationMs: null,
     })),
     skipDuplicates: true,
   });
+
+  // Tracks imported before artists were given ids: fill the gap now so a
+  // re-upload repairs an older import.
+  const bare = await db.track.findMany({
+    where: { id: { in: Array.from(trackById.keys()) }, artistIds: { isEmpty: true } },
+    select: { id: true },
+  });
+  for (const row of bare) {
+    const t = trackById.get(row.id);
+    if (!t) continue;
+    await db.track.update({
+      where: { id: row.id },
+      data: { artistNames: [t.artistName], artistIds: [artistIdFor(t.artistName)] },
+    });
+  }
 
   // Insert events; dedupe handled by unique index (userId, trackId, playedAt)
   const result = await db.listeningEvent.createMany({

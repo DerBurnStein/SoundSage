@@ -13,9 +13,13 @@ export interface SyncTaskPayload {
  * In production: creates an HTTP task on the Cloud Tasks queue, which Cloud
  * Run will invoke via OIDC-authenticated POST /api/tasks/sync-user.
  */
+/** True when sync work is handed to a Cloud Tasks queue rather than run inline. */
+export function usesCloudTasks(): boolean {
+  return process.env.NODE_ENV === 'production' && !!process.env.CLOUD_TASKS_QUEUE;
+}
+
 export async function enqueueSyncTask(payload: SyncTaskPayload): Promise<string> {
-  const isProd =
-    process.env.NODE_ENV === 'production' && !!process.env.CLOUD_TASKS_QUEUE;
+  const isProd = usesCloudTasks();
 
   if (!isProd) {
     // Dev shortcut — run sync in the background, don't block the response

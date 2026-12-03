@@ -5,7 +5,7 @@
 import { LegalPage, Section } from '@/components/LegalPage';
 
 export const metadata = {
-  title: 'Terms of Service — SoundSage',
+  title: 'Terms of Service',
 };
 
 const LAST_UPDATED = '2026-05-03';

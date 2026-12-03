@@ -17,6 +17,7 @@ import { requireAuth } from '@/lib/session';
 import { db } from '@/lib/db';
 import { invalidatePrefix } from '@/lib/cache';
 import logger from '@/lib/logger';
+import { ensureDemoRecent } from '@/lib/demo';
 
 interface PromoteBody {
   track: {
@@ -46,8 +47,19 @@ const MIN_PLAY_MS = 30_000;
 const DEDUPE_WINDOW_MS = 90_000;
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
-  const { session, error } = await requireAuth();
+  const { session, error } = await requireAuth({ allowDemo: true });
   if (error) return error;
+
+  // Demo visitors can't write plays, but their now-playing widget reports
+  // track changes the same way. Use that as the cue to bring the generated
+  // history up to the present, so the track that just ended shows up in
+  // the stream straight away instead of at the next 15-minute refresh.
+  // Throttled to once every few seconds per instance, so this public
+  // endpoint can't be used to make the server do repeated database work.
+  if (session.demo) {
+    await ensureDemoRecent(5000);
+    return NextResponse.json({ inserted: false, reason: 'demo' });
+  }
 
   let body: PromoteBody;
   try {

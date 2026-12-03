@@ -14,9 +14,13 @@ interface ViewHeaderProps {
   title:    string;
   /** Optional italic subtitle line */
   subtitle?: string;
+  /** Label for the back link. */
+  backLabel?: string;
+  /** Extra controls rendered to the right of the title (e.g. day paging). */
+  aside?: React.ReactNode;
 }
 
-export function ViewHeader({ backHref, kicker, title, subtitle }: ViewHeaderProps) {
+export function ViewHeader({ backHref, kicker, title, subtitle, backLabel, aside }: ViewHeaderProps) {
   return (
     <section
       style={{
@@ -25,21 +29,25 @@ export function ViewHeader({ backHref, kicker, title, subtitle }: ViewHeaderProp
       }}
     >
       <div style={{ maxWidth: 1200, margin: '0 auto' }}>
-        <Link
-          href={backHref}
-          style={{
-            display: 'inline-block',
-            fontFamily: 'var(--font-sans)',
-            fontSize: 11,
-            color: 'var(--muted)',
-            letterSpacing: '0.1em',
-            textTransform: 'uppercase',
-            textDecoration: 'none',
-            marginBottom: 14,
-          }}
-        >
-          ← Back to index
-        </Link>
+        {/* A block of its own: as an inline element the link shared a line
+            with the kicker and the two ran together. */}
+        <div style={{ marginBottom: 14 }}>
+          <Link
+            href={backHref}
+            className="quiet-link"
+            style={{
+              fontFamily: 'var(--font-sans)',
+              fontSize: 11,
+              color: 'var(--muted)',
+              letterSpacing: '0.1em',
+              textTransform: 'uppercase',
+            }}
+          >
+            ← {backLabel ?? 'Back to index'}
+          </Link>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 24, flexWrap: 'wrap' }}>
+        <div style={{ minWidth: 0 }}>
         <Caps>{kicker}</Caps>
         <h2
           style={{
@@ -67,6 +75,9 @@ export function ViewHeader({ backHref, kicker, title, subtitle }: ViewHeaderProp
             {subtitle}
           </p>
         )}
+        </div>
+        {aside && <div style={{ flexShrink: 0 }}>{aside}</div>}
+        </div>
       </div>
     </section>
   );

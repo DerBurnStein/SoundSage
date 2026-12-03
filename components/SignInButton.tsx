@@ -1,22 +1,27 @@
 'use client';
 
+import { useState } from 'react';
 import { signIn } from 'next-auth/react';
 
-export function SignInButton() {
+interface SignInButtonProps {
+  /** Button text. */
+  label?: string;
+}
+
+export function SignInButton({ label = 'Sign in with Google' }: SignInButtonProps) {
+  const [busy, setBusy] = useState(false);
   return (
     <button
-      onClick={() => signIn('google', { callbackUrl: '/' })}
-      style={{
-        background: 'var(--seal)',
-        color: '#fff',
-        border: 'none',
-        padding: '0.6rem 1.2rem',
-        fontFamily: 'var(--font-sans)',
-        fontSize: '0.875rem',
-        cursor: 'pointer',
+      type="button"
+      className="button-primary"
+      disabled={busy}
+      onClick={() => {
+        setBusy(true);
+        // Navigates away on success; if it can't, let the button be used again.
+        signIn('google', { callbackUrl: '/' }).catch(() => setBusy(false));
       }}
     >
-      Sign in with Google
+      {busy ? 'Opening Google…' : label}
     </button>
   );
 }

@@ -16,6 +16,7 @@
 
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { useSession } from 'next-auth/react';
 import { Caps, Mono } from './primitives';
 import type { SyncStatus } from '../types';
 
@@ -53,6 +54,8 @@ export function SyncCard() {
   const [activity,  setActivity]  = useState<ActivityLine[]>([]);
   const [showActivity, setShowActivity] = useState(false);
   const queryClient = useQueryClient();
+  const { data: session } = useSession();
+  const isDemo = session?.demo === true;
   const lastDoneAtRef = useRef<number | null>(null);
 
   // ─── Pipeline status (header grid) ─────────────────────────────────────────
@@ -74,6 +77,9 @@ export function SyncCard() {
   //   • Idle: every 30s — keeps the status grid roughly fresh without
   //     hammering Redis.
   useEffect(() => {
+    // The demo account is never synced — its plays are generated — so
+    // there is no progress or activity to watch.
+    if (isDemo) return;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let cancelled = false;
 
@@ -134,7 +140,7 @@ export function SyncCard() {
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [running, fetchStatus, queryClient]);
+  }, [running, fetchStatus, queryClient, isDemo]);
 
   // ─── Manual trigger ────────────────────────────────────────────────────────
   async function triggerSync() {
@@ -145,10 +151,16 @@ export function SyncCard() {
     setPercent(5);
     setStageMsg('Sync queued');
     setActivity([]);
-    const r = await fetch('/api/sync/trigger', { method: 'POST' });
-    if (!r.ok) {
+    const r = await fetch('/api/sync/trigger', { method: 'POST' }).catch(() => null);
+    if (!r || !r.ok) {
       setRunning(false);
-      setStageMsg('Could not queue sync');
+      setPercent(0);
+      if (r?.status === 429) {
+        const wait = r.headers.get('Retry-After');
+        setStageMsg(`A sync just ran — try again in ${wait ?? 'a few'} seconds`);
+      } else {
+        setStageMsg('Couldn’t start a sync just now');
+      }
       return;
     }
     // The polling loop above takes over from here — it'll see progress
@@ -157,10 +169,12 @@ export function SyncCard() {
 
   // ─── Header grid + button ──────────────────────────────────────────────────
   const statusGrid: [string, string, string][] = status ? [
-    ['oauth_tokens',     status.tokens,                                 status.tokens === 'fresh' ? 'valid' : 'needs refresh'],
-    ['ingestion_state',  'cursor',                                      status.cursor ?? 'none'],
-    ['listening_events', `${status.eventCount.toLocaleString()} rows`,  `+${status.eventsToday} today`],
-    ['last sync',        status.lastSyncAt ? relTime(status.lastSyncAt) : 'never', 'every 15 min'],
+    isDemo
+      ? ['source',         'generated',                                 'sample listener']
+      : ['spotify access', status.tokens === 'expired' ? 'renewing' : 'ok', status.tokens === 'fresh' ? 'token valid' : 'refreshes on next sync'],
+    ['latest play',      status.cursor ? relTime(status.cursor) : 'none', status.cursor ? clockTime(status.cursor) : 'nothing recorded yet'],
+    ['plays recorded',   status.eventCount.toLocaleString(),            `+${status.eventsToday.toLocaleString()} today`],
+    ['last sync',        status.lastSyncAt ? relTime(status.lastSyncAt) : 'never', isDemo ? 'kept current automatically' : 'every 15 min'],
   ] : [];
 
   return (
@@ -172,6 +186,11 @@ export function SyncCard() {
             Pipeline status
           </h3>
         </div>
+        {isDemo ? (
+          <Mono style={{ fontSize: 10, color: 'var(--dim)', letterSpacing: '0.08em' }}>
+            DEMO · LIVE SAMPLE DATA
+          </Mono>
+        ) : (
         <button
           onClick={triggerSync}
           disabled={running}
@@ -192,6 +211,7 @@ export function SyncCard() {
           }} />
           {running ? `Syncing… ${Math.round(percent)}%` : 'Run sync now'}
         </button>
+        )}
       </div>
 
       {/* Status cells. Fixed 4-up at desktop, collapses to 2-up via CSS at
@@ -310,5 +330,17 @@ function relTime(iso: string): string {
   const mins = Math.floor(diff / 60_000);
   if (mins < 2)  return 'just now';
   if (mins < 60) return `${mins}m ago`;
-  return `${Math.floor(mins / 60)}h ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 48) return `${hours}h ago`;
+  return `${Math.floor(hours / 24)}d ago`;
+}
+
+/** "Dec 2, 9:41 PM" in the viewer's own timezone. */
+function clockTime(iso: string): string {
+  return new Date(iso).toLocaleString([], {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
 }

@@ -1,5 +1,6 @@
 export const dynamic = 'force-dynamic';
 
+import type { Metadata } from 'next';
 import { auth } from '@/lib/auth';
 import { parseRange } from '@/lib/range';
 import {
@@ -17,6 +18,8 @@ import {
   ConnectSpotifyPrompt,
 } from '@/components/EmptyState';
 import { SignInButton } from '@/components/SignInButton';
+
+export const metadata: Metadata = { title: 'Tracks' };
 
 const TRACK_VIEWS = ['4w', '6m', 'all', 'recent'] as const;
 type TrackView = (typeof TRACK_VIEWS)[number];
@@ -75,6 +78,7 @@ export default async function TracksPage({ searchParams }: PageProps) {
           title={view === 'recent' ? 'Latest first plays' : `Top ${items.length}`}
           kicker={meta.chartKicker}
           items={items}
+          dateLabel={view === 'recent' ? 'first heard' : undefined}
         />
       </>
     );

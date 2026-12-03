@@ -25,7 +25,7 @@ export function SignInPrompt({ action }: SignInPromptProps) {
       }}
     >
       <Caps>聴 · Begin listening</Caps>
-      <Display size={56} weight={500} style={{ maxWidth: '24ch', lineHeight: 1.05 }}>
+      <Display size="clamp(34px, 5vw, 56px)" weight={500} style={{ maxWidth: '24ch', lineHeight: 1.05 }}>
         Sign in to begin keeping your <em style={{ fontFamily: 'var(--font-mincho)' }}>almanac</em>.
       </Display>
       <p
@@ -45,9 +45,10 @@ export function SignInPrompt({ action }: SignInPromptProps) {
         style={{
           marginTop: 8,
           display: 'flex',
-          flexDirection: 'column',
+          flexWrap: 'wrap',
+          justifyContent: 'center',
           alignItems: 'center',
-          gap: 14,
+          gap: 12,
         }}
       >
         {action}
@@ -56,18 +57,8 @@ export function SignInPrompt({ action }: SignInPromptProps) {
             session backed by the public demo user. Plain anchor (not
             client-side fetch) so the cookie is set on the same response
             that issues the redirect. */}
-        <a
-          href="/demo/start"
-          style={{
-            fontFamily: 'var(--font-sans)',
-            fontSize: 12,
-            color: 'var(--muted)',
-            textDecoration: 'underline',
-            textUnderlineOffset: 4,
-            letterSpacing: '0.02em',
-          }}
-        >
-          or try the demo without signing in →
+        <a href="/demo/start" className="button-secondary">
+          Browse the demo →
         </a>
       </div>
     </section>
@@ -82,22 +73,24 @@ interface ConnectSpotifyPromptProps {
 
 export function ConnectSpotifyPrompt({ onConnect }: ConnectSpotifyPromptProps) {
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   async function handleConnect() {
     if (onConnect) return onConnect();
     setBusy(true);
+    setFailed(false);
     try {
       const r = await fetch('/api/spotify/connect/start', { method: 'POST' });
-      if (!r.ok) {
-        setBusy(false);
+      const { url } = r.ok ? ((await r.json()) as { url?: string }) : { url: undefined };
+      if (url) {
+        window.location.href = url;
         return;
       }
-      const { url } = (await r.json()) as { url?: string };
-      if (url) window.location.href = url;
-      else setBusy(false);
     } catch {
-      setBusy(false);
+      // fall through to the failure message
     }
+    setBusy(false);
+    setFailed(true);
   }
 
   return (
@@ -132,7 +125,7 @@ export function ConnectSpotifyPrompt({ onConnect }: ConnectSpotifyPromptProps) {
         繋
       </div>
       <Caps>Connect a source</Caps>
-      <Display size={42} weight={500} style={{ maxWidth: '24ch', lineHeight: 1.05 }}>
+      <Display size="clamp(30px, 4.4vw, 42px)" weight={500} style={{ maxWidth: '24ch', lineHeight: 1.05 }}>
         Connect Spotify to begin.
       </Display>
       <p
@@ -144,27 +137,22 @@ export function ConnectSpotifyPrompt({ onConnect }: ConnectSpotifyPromptProps) {
           maxWidth: '52ch',
         }}
       >
-        Once linked, your recently played tracks flow in automatically every fifteen minutes.
+        Read-only access to what you play. Once linked, new plays are noted
+        every fifteen minutes, and you can disconnect at any time.
       </p>
       <button
         onClick={handleConnect}
         disabled={busy}
-        style={{
-          border: '1px solid var(--ink)',
-          background: 'var(--ink)',
-          color: 'var(--paper)',
-          fontFamily: 'var(--font-sans)',
-          fontSize: 13,
-          fontWeight: 600,
-          letterSpacing: '0.04em',
-          padding: '12px 22px',
-          cursor: busy ? 'wait' : 'pointer',
-          opacity: busy ? 0.6 : 1,
-          marginTop: 6,
-        }}
+        className="button-primary"
+        style={{ marginTop: 6 }}
       >
-        {busy ? '…' : 'Connect Spotify'}
+        {busy ? 'Opening Spotify…' : 'Connect Spotify'}
       </button>
+      {failed && (
+        <p role="alert" style={{ fontFamily: 'var(--font-sans)', fontSize: 13, color: 'var(--ember)' }}>
+          Couldn’t reach Spotify just now. Give it another try in a moment.
+        </p>
+      )}
     </section>
   );
 }
@@ -227,7 +215,7 @@ export function FreshSyncWaiting() {
       }}
     >
       <Caps>First sync running</Caps>
-      <Display size={36} weight={500} style={{ maxWidth: '32ch', lineHeight: 1.1 }}>
+      <Display size="clamp(26px, 4vw, 36px)" weight={500} style={{ maxWidth: '32ch', lineHeight: 1.1 }}>
         Gathering your recent plays<span aria-hidden="true">{'.'.repeat(pulse + 1)}</span>
       </Display>
       <p
@@ -239,8 +227,8 @@ export function FreshSyncWaiting() {
           maxWidth: '46ch',
         }}
       >
-        Charts will populate in roughly a minute. The page will update on
-        its own as soon as your plays arrive.
+        Nothing has been recorded yet. Play something on Spotify, or run a
+        sync below — this page updates on its own as soon as plays arrive.
       </p>
     </section>
   );

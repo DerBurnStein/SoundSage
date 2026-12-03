@@ -888,15 +888,19 @@ export function MoodCloudChart({ points }: MoodCloudProps) {
             );
           })}
 
-          {/* Axis annotations */}
+          {/* Axis annotations. The energy labels run up the left edge —
+              set horizontally they were wider than the margin and the
+              first word was cut off. */}
           <text
-            x={PAD - 12} y={PAD + 8}
+            x={PAD - 12} y={PAD}
+            transform={`rotate(-90 ${PAD - 12} ${PAD})`}
             textAnchor="end" fontFamily="var(--font-mono)" fontSize="10"
             fill="var(--dim)" letterSpacing="0.08em" pointerEvents="none"
           >HIGH ENERGY</text>
           <text
             x={PAD - 12} y={PAD + innerH}
-            textAnchor="end" fontFamily="var(--font-mono)" fontSize="10"
+            transform={`rotate(-90 ${PAD - 12} ${PAD + innerH})`}
+            textAnchor="start" fontFamily="var(--font-mono)" fontSize="10"
             fill="var(--dim)" letterSpacing="0.08em" pointerEvents="none"
           >LOW ENERGY</text>
           <text

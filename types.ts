@@ -118,6 +118,8 @@ export interface TopArtistsResponse {
 export interface RecentEvent {
   id:       string;
   playedAt: string;
+  /** How long the play lasted, when known (day and week views only). */
+  msPlayed?: number | null;
   track: {
     id:      string;
     name:    string;

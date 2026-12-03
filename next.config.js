@@ -61,7 +61,10 @@ const nextConfig = {
               scriptSrc,
               "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
               "font-src 'self' data: https://fonts.gstatic.com",
-              "img-src 'self' data: https://i.scdn.co https://lh3.googleusercontent.com",
+              // Cover art and artist portraits (Spotify's image CDNs), Google
+              // avatars, and the Facebook-hosted avatars Spotify hands out
+              // for accounts that signed up through Facebook.
+              "img-src 'self' data: https://i.scdn.co https://*.scdn.co https://*.spotifycdn.com https://lh3.googleusercontent.com https://platform-lookaside.fbsbx.com",
               // connect-src is what XHR / fetch / WebSocket / EventSource
               // get evaluated against. We need:
               //   • Spotify API for the now-playing widget polling.

@@ -47,9 +47,16 @@ export async function POST(): Promise<NextResponse> {
     });
   } catch (err) {
     logger.error({ userId, err: String(err) }, 'synthetic: generation failed');
+    // The detail is in the log; the person asking gets something they can act on.
+    const needsReconnect = /reconnect|revoked|No Spotify account/i.test(String(err));
     return NextResponse.json(
-      { ok: false, error: String(err) },
-      { status: 500 }
+      {
+        ok: false,
+        error: needsReconnect
+          ? 'Spotify needs to be reconnected before an estimate can be built.'
+          : 'The estimate couldn’t be built just now. Try again in a minute.',
+      },
+      { status: needsReconnect ? 409 : 500 }
     );
   }
 }
