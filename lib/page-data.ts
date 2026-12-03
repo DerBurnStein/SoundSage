@@ -352,20 +352,24 @@ export async function getGenres(
 ): Promise<GenreStats> {
   const { range, from, to } = parsedRange;
   return cached<GenreStats>(
-    `stats:${userId}:genres:${range}:${limit}`,
+    // v2: a genre counts once per play, however many of the track's
+    // credited artists carry it. Counting once per artist let a single
+    // collaboration (four jazz players on one track) outweigh four plays
+    // of anything else.
+    `stats:${userId}:genres:v2:${range}:${limit}`,
     rangeTtl(range),
     async () => {
       const rows = await db.$queryRawUnsafe<GenreRow[]>(
         `SELECT genre, COUNT(*)::int AS plays
          FROM (
-           SELECT UNNEST(a.genres) AS genre
+           SELECT DISTINCT e.id, UNNEST(a.genres) AS genre
            FROM listening_events e
            JOIN tracks t ON t.id = e."trackId"
            JOIN artists a ON a.id = ANY(t."artistIds")
            WHERE e."userId" = $1 AND e."playedAt" >= $2 AND e."playedAt" < $3
          ) g
          GROUP BY genre
-         ORDER BY plays DESC`,
+         ORDER BY plays DESC, genre`,
         userId,
         from,
         to
@@ -1186,7 +1190,8 @@ export async function getSeasonalGenres(
   tz: string
 ): Promise<SeasonalGenreStats> {
   return cached<SeasonalGenreStats>(
-    `stats:${userId}:seasonalGenres:${tz}`,
+    // v2: aggregated in SQL, and a genre counts once per play (see getGenres).
+    `stats:${userId}:seasonalGenres:v2:${tz}`,
     3600,
     async () => {
       // Northern-hemisphere meteorological seasons:
@@ -1194,35 +1199,41 @@ export async function getSeasonalGenres(
       //   spring = 3,4,5
       //   summer = 6,7,8
       //   autumn = 9,10,11
+      //
+      // Grouped in the database: this used to return one row per
+      // (play, genre) and tally them here, which for a long history meant
+      // shipping hundreds of thousands of rows to count them.
       const rows = await db.$queryRawUnsafe<{
         season: string; genre: string; plays: number;
       }[]>(
-        `SELECT
-           CASE
-             WHEN EXTRACT(month FROM (e."playedAt" AT TIME ZONE 'UTC' AT TIME ZONE $2))::int IN (12,1,2)  THEN 'winter'
-             WHEN EXTRACT(month FROM (e."playedAt" AT TIME ZONE 'UTC' AT TIME ZONE $2))::int IN (3,4,5)   THEN 'spring'
-             WHEN EXTRACT(month FROM (e."playedAt" AT TIME ZONE 'UTC' AT TIME ZONE $2))::int IN (6,7,8)   THEN 'summer'
-             ELSE 'autumn'
-           END AS season,
-           UNNEST(a.genres) AS genre,
-           1 AS plays
-         FROM listening_events e
-         JOIN tracks t ON t.id = e."trackId"
-         JOIN artists a ON a.id = ANY(t."artistIds")
-         WHERE e."userId" = $1`,
+        `SELECT season, genre, COUNT(*)::int AS plays
+         FROM (
+           SELECT DISTINCT e.id,
+             CASE
+               WHEN EXTRACT(month FROM (e."playedAt" AT TIME ZONE 'UTC' AT TIME ZONE $2))::int IN (12,1,2)  THEN 'winter'
+               WHEN EXTRACT(month FROM (e."playedAt" AT TIME ZONE 'UTC' AT TIME ZONE $2))::int IN (3,4,5)   THEN 'spring'
+               WHEN EXTRACT(month FROM (e."playedAt" AT TIME ZONE 'UTC' AT TIME ZONE $2))::int IN (6,7,8)   THEN 'summer'
+               ELSE 'autumn'
+             END AS season,
+             UNNEST(a.genres) AS genre
+           FROM listening_events e
+           JOIN tracks t ON t.id = e."trackId"
+           JOIN artists a ON a.id = ANY(t."artistIds")
+           WHERE e."userId" = $1
+         ) g
+         GROUP BY season, genre`,
         userId, tz
       );
       const map = new Map<string, Map<string, number>>();
       for (const r of rows) {
         if (!map.has(r.season)) map.set(r.season, new Map());
-        const inner = map.get(r.season)!;
-        inner.set(r.genre, (inner.get(r.genre) ?? 0) + 1);
+        map.get(r.season)!.set(r.genre, r.plays);
       }
       const seasons = (['winter', 'spring', 'summer', 'autumn'] as const).map((name) => {
         const inner = map.get(name) ?? new Map<string, number>();
         const total = [...inner.values()].reduce((s, v) => s + v, 0);
         const top = [...inner.entries()]
-          .sort((a, b) => b[1] - a[1])
+          .sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]))
           .slice(0, 6)
           .map(([genre, plays]) => ({
             name: genre,
