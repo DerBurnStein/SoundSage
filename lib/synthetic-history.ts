@@ -225,7 +225,7 @@ function weightedSample(weights: number[]): number {
 
 // ─── Hour + weekday fingerprint from recently-played ────────────────────────
 
-interface Fingerprint {
+export interface Fingerprint {
   hourWeights: number[];   // length 24, sums > 0
   weekdayWeights: number[]; // length 7 (0=Sun)
   weekdayMean: number;
@@ -332,7 +332,7 @@ function localDate(instant: Date, tz: string): { y: number; m: number; d: number
   return { y: get('year'), m: get('month'), d: get('day') };
 }
 
-function buildFingerprint(items: RecentItem[], tz: string): Fingerprint {
+export function buildFingerprint(items: RecentItem[], tz: string): Fingerprint {
   const generic = genericHourCurve();
   const genericDay = genericWeekdayCurve();
 
@@ -383,7 +383,7 @@ function buildFingerprint(items: RecentItem[], tz: string): Fingerprint {
 
 // ─── Layer 1: per-day intensity model ────────────────────────────────────────
 
-interface DayIntensity {
+export interface DayIntensity {
   /** Calendar date in the listener's timezone. */
   date: { y: number; m: number; d: number };
   dayIndex: number; // 0..HISTORY_DAYS-1, 0 = oldest, HISTORY_DAYS-1 = today
@@ -392,7 +392,7 @@ interface DayIntensity {
   type: 'normal' | 'quiet' | 'binge' | 'mega';
 }
 
-function generateDailyIntensities(
+export function generateDailyIntensities(
   now: Date,
   baseRate: number,
   fp: Fingerprint,
@@ -474,7 +474,7 @@ function generateMoodWalk(days: number): number[] {
 
 // ─── Layer 2: per-track lifecycles ──────────────────────────────────────────
 
-interface PooledTrack {
+export interface PooledTrack {
   id: string;
   durationMs: number;
   weight: number; // accumulated rank/range weight
@@ -485,7 +485,7 @@ interface PooledTrack {
   primaryArtistId: string;
 }
 
-interface TrackLifecycle {
+export interface TrackLifecycle {
   trackId: string;
   durationMs: number;
   peakDayIndex: number;
@@ -494,7 +494,7 @@ interface TrackLifecycle {
   primaryArtistId: string;
 }
 
-function buildLifecycles(pool: PooledTrack[]): TrackLifecycle[] {
+export function buildLifecycles(pool: PooledTrack[]): TrackLifecycle[] {
   // Sort by weight descending so the highest-weighted tracks land in the
   // most recent / tightest peaks.
   const sorted = [...pool].sort((a, b) => b.weight - a.weight);
@@ -558,13 +558,13 @@ function buildLifecycles(pool: PooledTrack[]): TrackLifecycle[] {
 
 // ─── Layer 3: per-day track sampling ────────────────────────────────────────
 
-interface PlannedEvent {
+export interface PlannedEvent {
   trackId: string;
   durationMs: number;
   playedAt: Date;
 }
 
-function generateEvents(
+export function generateEvents(
   intensities: DayIntensity[],
   lifecycles: TrackLifecycle[],
   fp: Fingerprint,
