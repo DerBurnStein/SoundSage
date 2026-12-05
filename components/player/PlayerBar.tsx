@@ -1,7 +1,8 @@
 // SoundSage — in-page player (docked bar)
 // The strip along the bottom of the window that appears once something has
-// been played: what's on, transport controls, a scrubber and volume. All of
-// the behaviour lives in PlayerProvider; this only draws it.
+// been played: what's on, transport controls, a scrubber and volume, and the
+// button that opens the Now Playing panel. All of the behaviour lives in
+// PlayerProvider; this only draws it.
 
 'use client';
 
@@ -83,7 +84,19 @@ export function PlayerBar() {
       <div className="player-main">
         {/* What's on */}
         <div className="player-track">
-          <Artwork src={track.imageUrl} size={44} fallback="曲" />
+          {/* The sleeve opens the Now Playing panel. Keyboard users have the
+              labelled button on the right for the same thing, so this one
+              stays out of the tab order. */}
+          <button
+            type="button"
+            className="player-art-btn"
+            onClick={() => player.setPanelOpen(!player.panelOpen)}
+            tabIndex={-1}
+            aria-hidden="true"
+            title={player.panelOpen ? 'Hide Now Playing' : 'Show Now Playing'}
+          >
+            <Artwork src={track.imageUrl} size={44} fallback="曲" />
+          </button>
           <div className="player-track-text">
             <div className="player-title" title={`${track.name} — ${track.artist}`}>
               <SpotifyLink kind="track" id={track.id} label={track.name}>
@@ -173,6 +186,16 @@ export function PlayerBar() {
           <Volume />
           <button
             type="button"
+            className="player-btn player-btn-panel"
+            onClick={() => player.setPanelOpen(!player.panelOpen)}
+            aria-label="Now Playing panel"
+            aria-pressed={player.panelOpen}
+            title={player.panelOpen ? 'Hide Now Playing' : 'Show Now Playing: lyrics and song details'}
+          >
+            <PanelIcon />
+          </button>
+          <button
+            type="button"
             className="player-btn player-btn-close"
             onClick={player.close}
             aria-label="Close player"
@@ -188,8 +211,8 @@ export function PlayerBar() {
 
 // ─── Progress ───────────────────────────────────────────────────────────────
 
-/** The times and the draggable scrubber (tablet and up). */
-function Scrubber() {
+/** The times and the draggable scrubber (tablet and up; phones get it in the panel). */
+export function Scrubber() {
   const { durationMs, seek, status } = usePlayer();
   const position = usePlayerPosition();
   // While the thumb is being dragged, show where it is rather than where
@@ -272,7 +295,7 @@ function Volume() {
 
 // ─── Icons ──────────────────────────────────────────────────────────────────
 
-function SkipIcon({ back }: { back?: boolean }) {
+export function SkipIcon({ back }: { back?: boolean }) {
   return (
     <svg
       width="15"
@@ -287,7 +310,7 @@ function SkipIcon({ back }: { back?: boolean }) {
   );
 }
 
-function CloseIcon({ size = 12 }: { size?: number }) {
+export function CloseIcon({ size = 12 }: { size?: number }) {
   return (
     <svg
       width={size}
@@ -300,6 +323,26 @@ function CloseIcon({ size = 12 }: { size?: number }) {
       aria-hidden="true"
     >
       <path d="M2 2l8 8M10 2l-8 8" />
+    </svg>
+  );
+}
+
+/** A page with a column down its right side. */
+function PanelIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.4"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="1.7" y="2.7" width="12.6" height="10.6" rx="1" />
+      <path d="M10 2.7v10.6" />
+      <path d="M11.6 5.6h1.2M11.6 7.6h1.2" strokeLinecap="round" />
     </svg>
   );
 }

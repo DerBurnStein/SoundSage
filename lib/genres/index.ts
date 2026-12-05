@@ -16,8 +16,8 @@
 // second per client and an identifying User-Agent; both are honoured here,
 // with the pacing held in Redis so it applies across instances.
 
-import { redis } from '../redis';
 import logger from '../logger';
+import { musicBrainzGet } from '../musicbrainz';
 import vocabulary from './vocabulary.json';
 import { normalizeName } from '../artist-ids';
 
@@ -36,15 +36,6 @@ export interface GenreLookup {
 }
 
 const MAX_GENRES = 5;
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-function userAgent(): string {
-  // MusicBrainz requires clients to say who they are. The app's public URL
-  // is the contact; nothing about any individual user is ever sent — only
-  // the artist name being looked up.
-  const site = process.env.NEXTAUTH_URL ?? 'https://soundsage.dev';
-  return `SoundSage/1.0 ( ${site} )`;
-}
 
 // ─── MusicBrainz ────────────────────────────────────────────────────────────
 
@@ -53,6 +44,8 @@ interface MbTag {
   count: number;
 }
 interface MbArtist {
+  /** MusicBrainz id. */
+  id?: string;
   name: string;
   score?: number;
   tags?: MbTag[];
@@ -60,56 +53,6 @@ interface MbArtist {
 }
 interface MbSearchResponse {
   artists?: MbArtist[];
-}
-
-const MB_SLOT_KEY = 'musicbrainz:slot';
-const MB_SPACING_MS = 1100;
-
-// MusicBrainz answers 503 in bursts when it is busy or thinks a client is
-// too eager. Hammering it with retries only prolongs that, so after two
-// refusals in a row we stop asking for a while and let the fallback carry
-// the load; lookups made meanwhile are marked non-definitive and retried.
-const MB_COOLDOWN_KEY = 'musicbrainz:cooldown';
-const MB_COOLDOWN_SECONDS = 90;
-let mbConsecutiveFailures = 0;
-let mbLocalCooldownUntil = 0;
-
-async function musicBrainzCoolingDown(): Promise<boolean> {
-  if (Date.now() < mbLocalCooldownUntil) return true;
-  try {
-    return (await redis.exists(MB_COOLDOWN_KEY)) === 1;
-  } catch {
-    return false;
-  }
-}
-
-async function noteMusicBrainzResult(ok: boolean): Promise<void> {
-  if (ok) {
-    mbConsecutiveFailures = 0;
-    return;
-  }
-  mbConsecutiveFailures++;
-  if (mbConsecutiveFailures >= 2) {
-    mbConsecutiveFailures = 0;
-    mbLocalCooldownUntil = Date.now() + MB_COOLDOWN_SECONDS * 1000;
-    await redis.set(MB_COOLDOWN_KEY, '1', 'EX', MB_COOLDOWN_SECONDS).catch(() => undefined);
-    logger.info('genres: MusicBrainz is refusing requests — cooling down');
-  }
-}
-
-/** Wait for this process's turn; one MusicBrainz request per ~second overall. */
-async function acquireMusicBrainzSlot(): Promise<void> {
-  for (let i = 0; i < 40; i++) {
-    try {
-      const ok = await redis.set(MB_SLOT_KEY, '1', 'PX', MB_SPACING_MS, 'NX');
-      if (ok === 'OK') return;
-    } catch {
-      // Redis unavailable — fall back to a plain local delay.
-      await sleep(MB_SPACING_MS);
-      return;
-    }
-    await sleep(150);
-  }
 }
 
 /**
@@ -144,43 +87,18 @@ export function pickArtistMatch(name: string, artists: MbArtist[]): MbArtist | n
 
 async function fromMusicBrainz(name: string): Promise<GenreLookup> {
   const query = `artist:"${name.replace(/["\\]/g, ' ')}"`;
-  const url = `https://musicbrainz.org/ws/2/artist?fmt=json&limit=8&query=${encodeURIComponent(query)}`;
-
-  if (await musicBrainzCoolingDown()) {
-    return { genres: [], definitive: false, source: 'none' };
-  }
-
-  for (let attempt = 0; attempt < 2; attempt++) {
-    await acquireMusicBrainzSlot();
-    let res: Response;
-    try {
-      res = await fetch(url, {
-        headers: { 'User-Agent': userAgent(), Accept: 'application/json' },
-        cache: 'no-store',
-        signal: AbortSignal.timeout(8000),
-      });
-    } catch {
-      continue;
-    }
-    // 503 is MusicBrainz's rate-limit answer; back off once and try again.
-    if (res.status === 503 || res.status === 429) {
-      await sleep(2200);
-      continue;
-    }
-    if (!res.ok) break;
-
-    const data = (await res.json().catch(() => null)) as MbSearchResponse | null;
-    if (!data) break;
-    await noteMusicBrainzResult(true);
-    const match = pickArtistMatch(name, data.artists ?? []);
-    return {
-      genres: match ? genresFromTags(match.tags) : [],
-      definitive: true,
-      source: 'musicbrainz',
-    };
-  }
-  await noteMusicBrainzResult(false);
-  return { genres: [], definitive: false, source: 'none' };
+  // Pacing, retries and the cool-down after repeated refusals are handled
+  // by musicBrainzGet; anything short of an answer is "try again later".
+  const res = await musicBrainzGet<MbSearchResponse>(
+    `/artist?fmt=json&limit=8&query=${encodeURIComponent(query)}`
+  );
+  if (!res.ok) return { genres: [], definitive: false, source: 'none' };
+  const match = pickArtistMatch(name, res.data.artists ?? []);
+  return {
+    genres: match ? genresFromTags(match.tags) : [],
+    definitive: true,
+    source: 'musicbrainz',
+  };
 }
 
 // ─── Deezer ─────────────────────────────────────────────────────────────────

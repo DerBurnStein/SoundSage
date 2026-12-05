@@ -22,6 +22,7 @@ import { TimezoneSync } from '@/components/TimezoneSync';
 import { EnrichmentRunner } from '@/components/EnrichmentRunner';
 import { PlayerProvider } from '@/components/player/PlayerProvider';
 import { PlayerBar } from '@/components/player/PlayerBar';
+import { NowPlayingPanel } from '@/components/player/NowPlayingPanel';
 import { auth } from '@/lib/auth';
 import { resolveUserTimezone } from '@/lib/timezone';
 import { almanacEdition } from '@/lib/almanac';
@@ -104,8 +105,10 @@ export const viewport: Viewport = {
 // Runs before first paint. Sets the same data-* attributes ThemeProvider
 // manages, from the same localStorage keys, so the page never flashes the
 // default palette before settling on the visitor's theme or the current
-// tab's colours. Keep in step with components/ThemeProvider.tsx.
-const PRE_PAINT = `(function(){try{var d=document.documentElement,g=function(k){try{return localStorage.getItem(k)}catch(e){return null}},q=function(m){try{return matchMedia(m).matches}catch(e){return false}};var t=g('soundsage:theme');if(t!=='paper'&&t!=='midnight')t=q('(prefers-color-scheme: dark)')?'midnight':'paper';var n=g('soundsage:density');if(['compact','regular','roomy'].indexOf(n)<0)n='regular';var a=g('soundsage:accent');if(['ink','ember','seal','moss'].indexOf(a)<0)a='ink';var m=g('soundsage:reduce-motion');var r=m==='1'||(m===null&&q('(prefers-reduced-motion: reduce)'));var s=location.pathname.split('/')[1]||'';d.dataset.theme=t;d.dataset.density=n;d.dataset.accent=a;d.dataset.reduceMotion=r?'true':'false';d.dataset.tab=['history','patterns','tracks','artists'].indexOf(s)>=0?s:'overview'}catch(e){}})()`;
+// tab's colours. Keep in step with components/ThemeProvider.tsx — including
+// what the home page is: the Listen page for someone signed in (S=1), the
+// landing page otherwise.
+const prePaint = (signedIn: boolean) => `(function(){var S=${signedIn ? 1 : 0};try{var d=document.documentElement,g=function(k){try{return localStorage.getItem(k)}catch(e){return null}},q=function(m){try{return matchMedia(m).matches}catch(e){return false}};var t=g('soundsage:theme');if(t!=='paper'&&t!=='midnight')t=q('(prefers-color-scheme: dark)')?'midnight':'paper';var n=g('soundsage:density');if(['compact','regular','roomy'].indexOf(n)<0)n='regular';var a=g('soundsage:accent');if(['ink','ember','seal','moss'].indexOf(a)<0)a='ink';var m=g('soundsage:reduce-motion');var r=m==='1'||(m===null&&q('(prefers-reduced-motion: reduce)'));var s=location.pathname.split('/')[1]||'';d.dataset.theme=t;d.dataset.density=n;d.dataset.accent=a;d.dataset.reduceMotion=r?'true':'false';d.dataset.tab=s===''?(S?'listen':'overview'):s==='playlists'?'listen':['history','patterns','tracks','artists'].indexOf(s)>=0?s:'overview'}catch(e){}})()`;
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   // Resolved once here so the DemoBanner, the client session and the
@@ -134,14 +137,14 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       suppressHydrationWarning
     >
       <head>
-        <script dangerouslySetInnerHTML={{ __html: PRE_PAINT }} />
+        <script dangerouslySetInnerHTML={{ __html: prePaint(!!session) }} />
       </head>
       <body>
         <a href="#content" className="skip-link">
           Skip to content
         </a>
         <Providers session={session}>
-          <ThemeProvider>
+          <ThemeProvider signedIn={!!session}>
            {/* The player wraps the whole page so it keeps playing across tabs. */}
            <PlayerProvider>
             {isDemo && <DemoBanner />}
@@ -153,6 +156,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             <Footer />
             <TimezoneSync />
             <EnrichmentRunner />
+            <NowPlayingPanel />
             <PlayerBar />
            </PlayerProvider>
           </ThemeProvider>

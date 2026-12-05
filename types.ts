@@ -6,7 +6,7 @@
 // ─────────────────────────────────────────────────────
 
 export type TimeRange = '24h' | '7d' | '4w' | '6m' | '1y' | 'all';
-export type TabId = 'overview' | 'history' | 'patterns' | 'tracks' | 'artists';
+export type TabId = 'listen' | 'overview' | 'history' | 'patterns' | 'tracks' | 'artists';
 export type ThemeId = 'paper' | 'midnight';
 export type DensityId = 'compact' | 'regular' | 'roomy';
 export type AccentId = 'ink' | 'ember' | 'seal' | 'moss';

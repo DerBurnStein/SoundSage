@@ -1,8 +1,8 @@
 // SoundSage — Root loading state
-// Rendered instantly when navigating to any route while the server fetches
-// data. Next.js wraps each route in a Suspense boundary using this file as
-// the fallback, so the user sees acknowledgement of their click in <50ms
-// even if the actual page takes a few hundred ms to render.
+// Rendered instantly when navigating to the home page (and any route without
+// a loading state of its own) while the server fetches data, so a click is
+// acknowledged at once. Shaped like the Listen page: a band, a headline, and
+// a row of covers.
 
 export default function Loading() {
   return (
@@ -18,67 +18,36 @@ export default function Loading() {
         }}
       />
 
-      {/* Hero/Lede skeleton — matches the dimensions of the Overview page's
-          opening block, the most common destination. Other pages get a
-          slightly oversized skeleton briefly; cheap visual cost, big win on
-          perceived speed. */}
-      <section
-        style={{
-          padding: '40px 28px 48px',
-          borderBottom: '1px solid var(--rule)',
-        }}
-      >
-        <Bar w={100} h={14} mb={18} />
-        <Bar w={320} h={96} mb={18} />
-        <Bar w={480} h={18} />
+      <section style={{ padding: '44px 28px 40px', borderBottom: '1px solid var(--rule)' }}>
+        <div style={{ maxWidth: 1380, margin: '0 auto' }}>
+          <Bar w={160} h={12} mb={18} />
+          <Bar w="min(520px, 80%)" h={54} mb={18} />
+          <Bar w="min(420px, 70%)" h={16} />
+        </div>
       </section>
 
-      {/* StatStrip skeleton */}
-      <section
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(4, 1fr)',
-          borderBottom: '1px solid var(--rule)',
-        }}
-      >
-        {[0, 1, 2, 3].map((i) => (
-          <div
-            key={i}
-            style={{
-              padding: '24px 24px 26px',
-              borderRight: i < 3 ? '1px solid var(--rule)' : 'none',
-            }}
-          >
-            <Bar w={80} h={12} mb={12} />
-            <Bar w={120} h={38} mb={10} />
-            <Bar w={60} h={10} />
+      {[0, 1].map((row) => (
+        <section key={row} style={{ padding: '28px 28px 30px', borderBottom: '1px solid var(--rule)' }}>
+          <div style={{ maxWidth: 1380, margin: '0 auto' }}>
+            <Bar w={90} h={10} mb={10} />
+            <Bar w={220} h={22} mb={20} />
+            <div style={{ display: 'flex', gap: 18, overflow: 'hidden' }}>
+              {Array.from({ length: 8 }, (_, i) => (
+                <div key={i} style={{ flex: '0 0 164px' }}>
+                  <Bar w={164} h={164} mb={10} />
+                  <Bar w={120} h={12} mb={6} />
+                  <Bar w={84} h={10} />
+                </div>
+              ))}
+            </div>
           </div>
-        ))}
-      </section>
-
-      {/* Wide chart skeleton (covers ActivityRibbon / WeeklySpark / etc) */}
-      <div
-        style={{
-          padding: '24px 28px',
-          borderBottom: '1px solid var(--rule)',
-        }}
-      >
-        <Bar w={180} h={20} mb={18} />
-        <Bar w="100%" h={180} />
-      </div>
+        </section>
+      ))}
     </>
   );
 }
 
-function Bar({
-  w,
-  h,
-  mb = 0,
-}: {
-  w: number | string;
-  h: number;
-  mb?: number;
-}) {
+function Bar({ w, h, mb = 0 }: { w: number | string; h: number; mb?: number }) {
   return (
     <div
       style={{

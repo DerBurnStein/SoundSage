@@ -10,7 +10,7 @@
 
 import { db } from './db';
 import { cached } from './cache';
-import { hasPlaybackScopes } from './playback';
+import { hasPlaybackScopes, hasPlaylistScopes } from './playback';
 import type { ParsedRange } from './range';
 import { trackMood, quadrantOf, type MoodQuadrantId } from './mood';
 import {
@@ -58,6 +58,8 @@ export interface SpotifyConnectionStatus {
   scopes?: string;
   /** True once the listener has allowed full-track playback in the page. */
   playback?: boolean;
+  /** False for connections made before playlists were asked for. */
+  playlists?: boolean;
 }
 
 export async function getSpotifyConnection(userId: string): Promise<SpotifyConnectionStatus> {
@@ -84,6 +86,7 @@ export async function getSpotifyConnection(userId: string): Promise<SpotifyConne
     failureCount: account.failureCount,
     scopes: account.scopes,
     playback: hasPlaybackScopes(account.scopes),
+    playlists: hasPlaylistScopes(account.scopes),
   };
 }
 

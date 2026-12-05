@@ -10,16 +10,21 @@ import { BASE_SCOPES, PLAYBACK_SCOPES, hasPlaybackScopes } from '@/lib/playback'
  * Begins the Spotify authorisation hand-off and returns the URL to send the
  * browser to.
  *
- * Body (optional): { "playback": true } — also ask for the permissions that
- * full-track playback in the page needs. Those are never requested unless
- * the listener asks for them; a plain connect stays read-only.
+ * Body (optional):
+ *   { "playback": true }  — also ask for the permissions that full-track
+ *     playback in the page needs. Those are never requested unless the
+ *     listener asks for them; a plain connect stays read-only.
+ *   { "playlists": true } — the listener is adding playlist access to a
+ *     connection made before the Listen page existed. Playlists are part of
+ *     every connect now, so this only changes what they are told afterwards.
  */
 export async function POST(req: NextRequest): Promise<NextResponse> {
   const { session, error } = await requireAuth();
   if (error) return error;
 
-  const body = (await req.json().catch(() => null)) as { playback?: unknown } | null;
+  const body = (await req.json().catch(() => null)) as { playback?: unknown; playlists?: unknown } | null;
   const asksForPlayback = body?.playback === true;
+  const asksForPlaylists = body?.playlists === true;
 
   // Spotify issues a token for exactly the scopes requested this time, so a
   // listener who already enabled playback has to be asked for it again on
@@ -30,9 +35,16 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   });
   const withPlayback = asksForPlayback || hasPlaybackScopes(existing?.scopes);
   const scopes = (withPlayback ? [...BASE_SCOPES, ...PLAYBACK_SCOPES] : BASE_SCOPES).join(' ');
-  // Adding playback to a healthy connection: the callback can skip the
-  // first-run sync and say "playback enabled" rather than "connected".
-  const upgrade = asksForPlayback && !!existing && !existing.needsReconnect;
+  // Adding a permission to a healthy connection: the callback can skip the
+  // first-run sync and say what was switched on rather than "connected".
+  const healthy = !!existing && !existing.needsReconnect;
+  const upgrade: 'playback' | 'playlists' | false = !healthy
+    ? false
+    : asksForPlayback
+      ? 'playback'
+      : asksForPlaylists
+        ? 'playlists'
+        : false;
 
   // Generate PKCE code verifier (43–128 URL-safe chars)
   const verifier = randomBytes(48).toString('base64url').slice(0, 96);

@@ -27,6 +27,11 @@ const NOTICES: Record<string, Notice> = {
     title: 'Full-track playback is on',
     body: 'Press play on any track and it plays here in full, through Spotify. This page shows up in your Spotify devices as “SoundSage” while it’s playing.',
   },
+  playlists_enabled: {
+    tone: 'good',
+    title: 'Your playlists are here',
+    body: 'Spotify now shares your playlists with SoundSage, read-only. They’re on this page, ready to play.',
+  },
   denied: {
     tone: 'bad',
     title: 'Spotify wasn’t connected',

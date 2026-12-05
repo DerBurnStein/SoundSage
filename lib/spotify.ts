@@ -87,6 +87,49 @@ export async function spotifyGet<T>(path: string, accessToken: string): Promise<
   return res.json() as Promise<T>;
 }
 
+// ─── Fetch for interactive paths ──────────────────────────────────────────────
+// `spotifyGet` above is built for background work: it throws on anything
+// unexpected and, when Spotify says "slow down", sleeps for as long as it is
+// told to (up to a minute) before retrying. A page that someone is waiting
+// on needs the opposite: an answer straight away, with the status attached,
+// so it can say what went wrong.
+
+export interface SpotifyResult<T> {
+  /** HTTP status from Spotify; 0 when the request never got an answer. */
+  status: number;
+  data: T | null;
+  /** Spotify's own error message, when it sent one. */
+  message?: string;
+}
+
+export async function spotifyTry<T>(
+  path: string,
+  accessToken: string,
+  timeoutMs = 8000
+): Promise<SpotifyResult<T>> {
+  try {
+    await checkRateLimit();
+  } catch {
+    return { status: 429, data: null, message: 'app rate limit' };
+  }
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}${path}`, {
+      headers: { Authorization: `Bearer ${accessToken}`, 'User-Agent': 'SoundSage/1.0' },
+      cache: 'no-store',
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (err) {
+    return { status: 0, data: null, message: String(err) };
+  }
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
+    return { status: res.status, data: null, message: body?.error?.message };
+  }
+  const data = (await res.json().catch(() => null)) as T | null;
+  return { status: res.status, data };
+}
+
 // ─── Track by ID ──────────────────────────────────────────────────────────────
 // /v1/tracks/{id} works under default quota (the multi-id /v1/tracks?ids=
 // endpoint is sometimes restricted, but the single endpoint is reliable).

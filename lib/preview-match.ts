@@ -30,7 +30,11 @@ export function titleKey(name: string): string {
   return normalizeName(cleanTrackName(name));
 }
 
-function artistMatches(candidate: string, wanted: string[]): boolean {
+/**
+ * Whether a catalogue credit names one of the wanted artists. `wanted` must
+ * already be normalised (see normalizeName).
+ */
+export function artistMatches(candidate: string, wanted: string[]): boolean {
   if (wanted.length === 0) return true;
   const c = ` ${normalizeName(candidate)} `;
   if (c.trim() === '') return false;

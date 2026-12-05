@@ -34,7 +34,11 @@ export default function PrivacyPage() {
           <li>your Google account ID, name, email address, and avatar URL,</li>
           <li>a session cookie used to keep you signed in.</li>
         </ul>
-        <p>When you connect Spotify, we additionally receive and store:</p>
+        <p>
+          When you connect Spotify, you give SoundSage read-only access to
+          your listening activity, your saved tracks and your playlists.
+          We receive and store:
+        </p>
         <ul>
           <li>your Spotify user ID and display name,</li>
           <li>your Spotify access and refresh tokens (encrypted at rest),</li>
@@ -49,6 +53,15 @@ export default function PrivacyPage() {
             the charts until enough of your own history has accumulated.
           </li>
         </ul>
+        <p>
+          The Listen page shows your playlists and Liked Songs. Those are
+          read from Spotify when you open the page and held for a few
+          minutes so it loads quickly; they are not added to your
+          account&apos;s stored data. The title, artists, album and
+          artwork of the tracks in them are kept in our general track
+          catalogue (which records what a track is, not who has it in a
+          playlist), so that they can be played and looked up.
+        </p>
         <p>
           If you upload your Spotify Extended Streaming History, we store
           the plays it contains (track, artist, album, time, and how long
@@ -127,6 +140,27 @@ export default function PrivacyPage() {
             Your browser then fetches the clip directly from their
             servers, so, as with any website, they see your IP address.
             Previews are not recorded as plays.
+          </li>
+          <li>
+            <strong>LRCLIB (lyrics)</strong> — the Now Playing panel
+            looks lyrics up in LRCLIB, a public lyrics database, by the
+            track&apos;s title, artist, album and length. Nothing else is
+            sent.
+          </li>
+          <li>
+            <strong>MusicBrainz (credits)</strong> — the panel&apos;s
+            credits come from MusicBrainz, looked up by the
+            recording&apos;s standard code (its ISRC).
+          </li>
+          <li>
+            <strong>Deezer, ListenBrainz and Spotify (suggestions)</strong>{' '}
+            — to suggest music, we ask Deezer or ListenBrainz which
+            artists are similar to an artist you play (ListenBrainz
+            identifies artists by their MusicBrainz ID, which we look up
+            by name), and Spotify&apos;s catalogue for those artists&apos;
+            tracks and for your favourite artists&apos; albums. Each
+            request names an artist and nothing more; none of them is
+            told whose listening prompted it.
           </li>
           <li>
             <strong>Spotify (full-track playback)</strong> — only if you

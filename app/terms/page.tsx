@@ -8,7 +8,7 @@ export const metadata = {
   title: 'Terms of Service',
 };
 
-const LAST_UPDATED = '2026-05-03';
+const LAST_UPDATED = '2026-12-05';
 
 export default function TermsPage() {
   return (
@@ -29,9 +29,14 @@ export default function TermsPage() {
       <Section heading="The service">
         <p>
           SoundSage is a personal dashboard that visualises your Spotify
-          listening history. It reads your play history through the
-          Spotify Web API under the OAuth scope you grant. It does not
-          modify your library or playlists. Pressing play on a track
+          listening history and a place to listen: it shows your
+          playlists, suggests music, and plays it in the page. It reads
+          your play history, saved tracks and playlists through the
+          Spotify Web API under the OAuth scopes you grant. It does not
+          modify your library or playlists. Lyrics and credits shown
+          beside a track come from public community databases (LRCLIB and
+          MusicBrainz) and may be incomplete or wrong. Pressing play on a
+          track
           plays a 30-second preview from Deezer or Apple; if you choose
           to turn on full-track playback (Spotify Premium only), it can
           also start and control playback on your Spotify account — only

@@ -88,7 +88,8 @@ export function Footer() {
         <nav aria-label="Footer">
           <div className="footer-heading">Pages</div>
           <ul className="footer-list">
-            <li><Link href="/" style={linkStyle}>Overview</Link></li>
+            <li><Link href="/" style={linkStyle}>Listen</Link></li>
+            <li><Link href="/overview" style={linkStyle}>Overview</Link></li>
             <li><Link href="/history" style={linkStyle}>History</Link></li>
             <li><Link href="/patterns" style={linkStyle}>Patterns</Link></li>
             <li><Link href="/tracks" style={linkStyle}>Tracks</Link></li>
@@ -123,8 +124,9 @@ export function Footer() {
         }}
       >
         <span>
-          Listening data and artwork from Spotify · genres from MusicBrainz and Deezer ·
-          not affiliated with or endorsed by any of them
+          Listening data and artwork from Spotify · genres and credits from MusicBrainz ·
+          previews from Deezer and Apple · lyrics from LRCLIB · not affiliated with or
+          endorsed by any of them
         </span>
         <span>© {year} SoundSage</span>
       </div>

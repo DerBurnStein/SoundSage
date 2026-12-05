@@ -61,7 +61,7 @@ export default function NotFound() {
           }}
         >
           <Link href="/" className="button-primary">
-            Back to the overview
+            Back to the start
           </Link>
           <Link href="/history" className="button-secondary">
             Open the history

@@ -17,8 +17,10 @@
 // The player picks 'spotify' whenever it is available and falls back to
 // previews — quietly and with a one-line explanation — whenever it isn't.
 //
-// This file holds the engine and exposes it through context; PlayerBar draws
-// the docked bar and PlayCover draws the play buttons on the lists.
+// This file holds the engine and exposes it through context: what is on, the
+// queue it came from, and whether the Now Playing panel is showing. PlayerBar
+// draws the docked bar, NowPlayingPanel the column beside the page, and
+// PlayCover (with the Listen page's cards) the play buttons.
 
 'use client';
 
@@ -33,10 +35,10 @@ import {
 } from 'react';
 import { useSession } from 'next-auth/react';
 import { useQuery } from '@tanstack/react-query';
-import { isSpotifyId, playbackWindow, type PlayerTrack } from '@/lib/playback';
+import { isSpotifyId, playbackWindow, type PlaySource, type PlayerTrack } from '@/lib/playback';
 import type { SpotifySdkPlayer, SpotifySdkState } from './spotify-sdk';
 
-export type { PlayerTrack };
+export type { PlayerTrack, PlaySource };
 export type PlayerStatus = 'idle' | 'loading' | 'playing' | 'paused';
 export type PlayerMode = 'preview' | 'spotify';
 export type PlayerEngine = 'spotify' | 'preview';
@@ -67,6 +69,13 @@ interface PlayerContextValue {
   hasNext: boolean;
   /** Identifies the artist / album whose tracks are queued, if that's how play was pressed. */
   collectionKey: string | null;
+  /** Everything queued, in order, and where in it playback is. */
+  queue: PlayerTrack[];
+  index: number;
+  /** Where the queue came from ("Liked Songs", "Most played"), when known. */
+  source: PlaySource | null;
+  /** Whether the Now Playing panel is showing alongside the page. */
+  panelOpen: boolean;
   fullPlayback: FullPlayback;
   /** Why full playback isn't being used even though it's on (e.g. no Premium). */
   blocked: 'premium' | 'unsupported' | null;
@@ -77,7 +86,16 @@ interface PlayerContextValue {
 
   /** Call synchronously inside the click that will lead to playback. */
   prime: () => void;
-  playQueue: (tracks: PlayerTrack[], index: number, collectionKey?: string | null) => void;
+  playQueue: (
+    tracks: PlayerTrack[],
+    index: number,
+    collectionKey?: string | null,
+    source?: PlaySource | null
+  ) => void;
+  /** Jump to a position in the current queue. */
+  jumpTo: (index: number) => void;
+  /** Show or hide the Now Playing panel. */
+  setPanelOpen: (open: boolean) => void;
   toggle: () => void;
   next: () => void;
   prev: () => void;
@@ -104,6 +122,17 @@ export function usePlayer(): PlayerContextValue {
 
 const VOLUME_KEY = 'soundsage:player-volume';
 const ENGINE_KEY = 'soundsage:player-engine';
+const PANEL_KEY = 'soundsage:now-playing';
+/** From this width up the panel sits beside the page; below it, it covers the page. */
+export const PANEL_DOCKED_QUERY = '(min-width: 1366px)';
+
+function panelDocks(): boolean {
+  try {
+    return window.matchMedia(PANEL_DOCKED_QUERY).matches;
+  } catch {
+    return false;
+  }
+}
 const SDK_URL = 'https://sdk.scdn.co/spotify-player.js';
 
 function readStored(key: string): string | null {
@@ -218,6 +247,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const [volume, setVolumeState] = useState(0.8);
   const [edges, setEdges] = useState({ hasPrev: false, hasNext: false });
   const [collectionKey, setCollectionKey] = useState<string | null>(null);
+  const [queue, setQueueState] = useState<PlayerTrack[]>([]);
+  const [index, setIndexState] = useState(0);
+  const [source, setSource] = useState<PlaySource | null>(null);
+  const [panelOpen, setPanelOpenState] = useState(false);
   const [blocked, setBlockedState] = useState<'premium' | 'unsupported' | null>(null);
   const [engine, setEngineState] = useState<PlayerEngine>('spotify');
   const [positionEpoch, setPositionEpoch] = useState(0);
@@ -228,6 +261,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const queueRef = useRef<PlayerTrack[]>([]);
   const indexRef = useRef(0);
   const requestRef = useRef(0); // bumps on every start/stop; stale async work checks it
+  // The listener's standing choice about the panel: 'closed' once they have
+  // dismissed it, so it doesn't spring back open on the next track.
+  const panelPrefRef = useRef<'open' | 'closed' | null>(null);
   const modeRef = useRef<PlayerMode>('preview');
   const openRef = useRef(false);
   const volumeRef = useRef(0.8);
@@ -262,6 +298,12 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
   const jumped = useCallback(() => setPositionEpoch((n) => n + 1), []);
 
+  /** Moves the "where are we in the queue" marker, for the engine and the display alike. */
+  const moveTo = useCallback((i: number) => {
+    indexRef.current = i;
+    setIndexState(i);
+  }, []);
+
   // Stored preferences. Read after mount so server and first client render agree.
   useEffect(() => {
     const v = Number(readStored(VOLUME_KEY));
@@ -273,6 +315,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       engineRef.current = 'preview';
       setEngineState('preview');
     }
+    const panel = readStored(PANEL_KEY);
+    if (panel === 'open' || panel === 'closed') panelPrefRef.current = panel;
   }, []);
 
   // ── Engine functions ──────────────────────────────────────────────────────
@@ -367,7 +411,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     // Hand over from Spotify if it was playing.
     if (modeRef.current === 'spotify') spotifyRef.current?.player.pause().catch(() => undefined);
     setMode('preview');
-    indexRef.current = index;
+    moveTo(index);
     setTrack(target);
     setStatus('loading');
     setAttribution(null);
@@ -507,7 +551,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         if (at < 0 || Math.abs(i - indexRef.current) < Math.abs(at - indexRef.current)) at = i;
       });
       if (at >= 0) {
-        indexRef.current = at;
+        moveTo(at);
         setTrack(queue[at]!);
       } else {
         setTrack({
@@ -613,7 +657,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     audioRef.current?.pause();
     clipLoadedRef.current = false;
     setMode('spotify');
-    indexRef.current = index;
+    moveTo(index);
     setTrack(target);
     setStatus('loading');
     setAttribution(null);
@@ -742,10 +786,23 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   }, [getAudio]);
 
   const playQueue = useCallback(
-    (tracks: PlayerTrack[], index: number, key: string | null = null) => {
+    (
+      tracks: PlayerTrack[],
+      index: number,
+      key: string | null = null,
+      from: PlaySource | null = null
+    ) => {
       if (tracks.length === 0) return;
       prime();
+      // The first play of a visit brings the Now Playing panel with it,
+      // where there is room beside the page — unless the listener has
+      // closed it before.
+      if (!openRef.current && panelPrefRef.current !== 'closed' && panelDocks()) {
+        setPanelOpenState(true);
+      }
       queueRef.current = tracks;
+      setQueueState(tracks);
+      setSource(from);
       missesRef.current = 0;
       directionRef.current = 1;
       openRef.current = true;
@@ -756,6 +813,28 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     },
     [prime]
   );
+
+  const jumpTo = useCallback(
+    (to: number) => {
+      if (!openRef.current || to < 0 || to >= queueRef.current.length) return;
+      prime();
+      missesRef.current = 0;
+      directionRef.current = 1;
+      setNotice(null);
+      startRef.current(to);
+    },
+    [prime]
+  );
+
+  const setPanelOpen = useCallback((next: boolean) => {
+    setPanelOpenState(next);
+    // Only a choice made where the panel docks is a standing preference;
+    // closing the full-screen sheet on a phone just means "done looking".
+    if (panelDocks()) {
+      panelPrefRef.current = next ? 'open' : 'closed';
+      writeStored(PANEL_KEY, panelPrefRef.current);
+    }
+  }, []);
 
   const toggle = useCallback(() => {
     if (!openRef.current) return;
@@ -858,7 +937,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     shutDown();
     openRef.current = false;
     queueRef.current = [];
-    indexRef.current = 0;
+    setQueueState([]);
+    moveTo(0);
+    setSource(null);
+    setPanelOpenState(false);
     setOpen(false);
     setTrackState(null);
     setStatus('idle');
@@ -866,7 +948,26 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     setAttribution(null);
     setCollectionKey(null);
     setDurationMs(0);
-  }, [shutDown]);
+  }, [shutDown, moveTo]);
+
+  // The panel docks beside the page only on a wide window. If the window
+  // is narrowed past that point the panel would turn into a sheet covering
+  // the page nobody asked to have covered — so it steps aside, and comes
+  // back when there is room again (if the listener had wanted it open).
+  useEffect(() => {
+    let query: MediaQueryList;
+    try {
+      query = window.matchMedia(PANEL_DOCKED_QUERY);
+    } catch {
+      return;
+    }
+    const onChange = (e: MediaQueryListEvent) => {
+      if (!e.matches) setPanelOpenState(false);
+      else if (openRef.current && panelPrefRef.current === 'open') setPanelOpenState(true);
+    };
+    query.addEventListener?.('change', onChange);
+    return () => query.removeEventListener?.('change', onChange);
+  }, []);
 
   const dismissNotice = useCallback(() => setNotice(null), []);
 
@@ -972,10 +1073,12 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     }
   }, [open, mode, track, toggle]);
 
-  // Tell the stylesheet the bar is up, so the page leaves room for it.
+  // Tell the stylesheet the bar is up, so the page leaves room for it — and
+  // likewise the panel, which takes a column of its own on wide screens.
   useEffect(() => {
     document.documentElement.dataset.player = open ? 'on' : 'off';
-  }, [open]);
+    document.documentElement.dataset.panel = open && panelOpen ? 'on' : 'off';
+  }, [open, panelOpen]);
 
   const value = useMemo<PlayerContextValue>(
     () => ({
@@ -990,12 +1093,18 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       hasPrev: edges.hasPrev,
       hasNext: edges.hasNext,
       collectionKey,
+      queue,
+      index,
+      source,
+      panelOpen,
       fullPlayback,
       blocked,
       engine,
       positionEpoch,
       prime,
       playQueue,
+      jumpTo,
+      setPanelOpen,
       toggle,
       next,
       prev,
@@ -1009,8 +1118,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     }),
     [
       open, track, status, mode, durationMs, notice, attribution, volume, edges,
-      collectionKey, fullPlayback, blocked, engine, positionEpoch,
-      prime, playQueue, toggle, next, prev, seek, setVolume, setEngine,
+      collectionKey, queue, index, source, panelOpen, fullPlayback, blocked, engine, positionEpoch,
+      prime, playQueue, jumpTo, setPanelOpen, toggle, next, prev, seek, setVolume, setEngine,
       dismissNotice, close, getPosition, enableFullPlayback,
     ]
   );

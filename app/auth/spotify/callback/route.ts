@@ -5,7 +5,8 @@ import { exchangeCodeForTokens, spotifyGet, type SpotifyUser } from '@/lib/spoti
 import { db } from '@/lib/db';
 import { bootstrapTopItems } from '@/lib/spotify-bootstrap';
 import { incrementalSync } from '@/lib/sync';
-import { hasPlaybackScopes } from '@/lib/playback';
+import { hasPlaybackScopes, hasPlaylistScopes } from '@/lib/playback';
+import { forgetPlaylists } from '@/lib/spotify-library';
 import logger from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
@@ -42,7 +43,9 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     return NextResponse.redirect(home);
   }
 
-  let pkce: { verifier: string; userId: string; upgrade?: boolean };
+  // `upgrade` was a plain `true` (meaning playback) before playlists existed;
+  // a hand-off started just before a deploy may still carry that.
+  let pkce: { verifier: string; userId: string; upgrade?: boolean | 'playback' | 'playlists' };
   try {
     pkce = JSON.parse(raw) as typeof pkce;
   } catch {
@@ -130,10 +133,21 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
 
   const appBase = process.env.NEXTAUTH_URL ?? 'http://localhost:3000';
 
-  // Someone adding in-page playback to a connection that was already
-  // working: their plays are already syncing, so there is nothing to set up.
+  // What Spotify will share may have changed, so the remembered playlist
+  // listing is stale either way.
+  await forgetPlaylists(pkce.userId);
+
+  // Someone adding a permission to a connection that was already working:
+  // their plays are already syncing, so there is nothing to set up.
   if (pkce.upgrade) {
-    const result = hasPlaybackScopes(tokens.scope) ? 'playback_enabled' : 'connected';
+    const wantedPlaylists = pkce.upgrade === 'playlists';
+    const result = wantedPlaylists
+      ? hasPlaylistScopes(tokens.scope)
+        ? 'playlists_enabled'
+        : 'connected'
+      : hasPlaybackScopes(tokens.scope)
+        ? 'playback_enabled'
+        : 'connected';
     return NextResponse.redirect(new URL(`/?spotify=${result}`, appBase));
   }
 
