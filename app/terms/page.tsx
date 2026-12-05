@@ -31,8 +31,11 @@ export default function TermsPage() {
           SoundSage is a personal dashboard that visualises your Spotify
           listening history. It reads your play history through the
           Spotify Web API under the OAuth scope you grant. It does not
-          play music, modify your library, or write to your Spotify
-          account.
+          modify your library or playlists. Pressing play on a track
+          plays a 30-second preview from Deezer or Apple; if you choose
+          to turn on full-track playback (Spotify Premium only), it can
+          also start and control playback on your Spotify account — only
+          in this page, and only when you press play here.
         </p>
       </Section>
 

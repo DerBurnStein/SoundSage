@@ -15,6 +15,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Caps, Mono, cleanTrackName, cleanAlbumName, pad2 } from './primitives';
+import { usePlayer, usePlayerPosition } from './player/PlayerProvider';
 import type { NowPlayingResponse } from '@/app/api/spotify/currently-playing/route';
 
 // Poll cadences:
@@ -39,6 +40,11 @@ function formatTime(ms: number): string {
 export function NowPlaying() {
   const { status } = useSession();
   const queryClient = useQueryClient();
+  // This page's own player (the bar at the bottom). When it is playing, that
+  // is what the listener is hearing, so the widget shows it rather than what
+  // Spotify last reported.
+  const player = usePlayer();
+  const playerPosition = usePlayerPosition();
 
   // Cheap connection check so we don't poll currently-playing once the
   // user has disconnected Spotify from the Settings menu. /api/spotify/
@@ -186,18 +192,42 @@ export function NowPlaying() {
   // the very first frame — otherwise the header would grow when auth lands.
   if (status === 'unauthenticated') return null;
 
-  const isPlaying =
-    status === 'authenticated' &&
-    connected &&
-    data?.playing === true &&
-    data.track != null;
-  const track = isPlaying ? data!.track! : null;
+  const reported =
+    status === 'authenticated' && connected && data?.playing === true && data.track != null
+      ? data.track
+      : null;
+  const here =
+    player.open && player.track && (player.status === 'playing' || player.status === 'loading')
+      ? player.track
+      : null;
 
-  const progressPct = isPlaying && track
-    ? Math.min(100, (localProgress / track.durationMs) * 100)
-    : 0;
-  const remaining = isPlaying && track ? track.durationMs - localProgress : 0;
-  const artistLine = track ? track.artists.map((a) => a.name).join(', ') : '';
+  // One shape for both sources, so the markup below doesn't care which it is.
+  const now = here
+    ? {
+        label: player.mode === 'preview' ? 'Previewing' : 'Now playing',
+        name: here.name,
+        artistLine: here.artist,
+        album: here.album ? cleanAlbumName(here.album) : '',
+        imageUrl: here.imageUrl ?? null,
+        progressMs: playerPosition,
+        durationMs: player.durationMs,
+      }
+    : reported
+      ? {
+          label: 'Now playing',
+          name: cleanTrackName(reported.name),
+          artistLine: reported.artists.map((a) => a.name).join(', '),
+          album: reported.album.name ? cleanAlbumName(reported.album.name) : '',
+          imageUrl: reported.album.imageUrl,
+          progressMs: localProgress,
+          durationMs: reported.durationMs,
+        }
+      : null;
+  const isPlaying = now !== null;
+
+  const progressPct =
+    now && now.durationMs > 0 ? Math.min(100, (now.progressMs / now.durationMs) * 100) : 0;
+  const remaining = now ? Math.max(0, now.durationMs - now.progressMs) : 0;
 
   return (
     <div
@@ -232,10 +262,10 @@ export function NowPlaying() {
           justifyContent: 'center',
         }}
       >
-        {isPlaying && track?.album.imageUrl ? (
+        {now?.imageUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
-            src={track.album.imageUrl}
+            src={now.imageUrl}
             alt=""
             width={ART_SIZE}
             height={ART_SIZE}
@@ -275,7 +305,7 @@ export function NowPlaying() {
               flexShrink: 0,
             }}
           />
-          <Caps>Now playing</Caps>
+          <Caps>{now?.label ?? 'Now playing'}</Caps>
         </div>
 
         {/* Always render two lines — title + sub — so the title block is
@@ -292,13 +322,9 @@ export function NowPlaying() {
             overflow: 'hidden',
             textOverflow: 'ellipsis',
           }}
-          title={
-            isPlaying && track
-              ? `${cleanTrackName(track.name)} — ${artistLine}`
-              : undefined
-          }
+          title={now ? `${now.name} — ${now.artistLine}` : undefined}
         >
-          {isPlaying && track ? cleanTrackName(track.name) : 'Nothing currently playing'}
+          {now ? now.name : 'Nothing currently playing'}
         </div>
         <div
           style={{
@@ -314,13 +340,13 @@ export function NowPlaying() {
             minHeight: '1em',
           }}
         >
-          {isPlaying && track ? (
+          {now ? (
             <>
-              {artistLine}
-              {track.album.name && (
+              {now.artistLine}
+              {now.album && (
                 <>
                   {' · '}
-                  <span style={{ color: 'var(--dim)' }}>{cleanAlbumName(track.album.name)}</span>
+                  <span style={{ color: 'var(--dim)' }}>{now.album}</span>
                 </>
               )}
             </>
@@ -346,7 +372,9 @@ export function NowPlaying() {
               height: '100%',
               width: `${progressPct}%`,
               background: 'var(--ember)',
-              transition: 'width 1s linear',
+              // The page's own player reports its position several times a
+              // second; the polled one ticks once a second and needs easing.
+              transition: here ? 'none' : 'width 1s linear',
             }}
           />
         </div>
@@ -363,7 +391,7 @@ export function NowPlaying() {
         }}
       >
         <Mono style={{ fontSize: 11, color: isPlaying ? 'var(--ink)' : 'var(--dim)' }}>
-          {isPlaying ? formatTime(localProgress) : '—:——'}
+          {now ? formatTime(now.progressMs) : '—:——'}
         </Mono>
         <Mono style={{ fontSize: 10, color: 'var(--dim)' }}>
           {isPlaying ? `−${formatTime(remaining)}` : '—:——'}

@@ -10,7 +10,7 @@ export const metadata = {
   title: 'Privacy Policy',
 };
 
-const LAST_UPDATED = '2026-12-02';
+const LAST_UPDATED = '2026-12-05';
 
 export default function PrivacyPage() {
   return (
@@ -119,6 +119,24 @@ export default function PrivacyPage() {
             catalogues. Only the artist&apos;s name is sent — never
             anything that identifies you or says who was listening.
           </li>
+          <li>
+            <strong>Deezer and Apple (the player)</strong> — when you
+            press play, we look the track up by title and artist in
+            Deezer&apos;s and Apple&apos;s public catalogues to find a
+            30-second preview. Again only the title and artist are sent.
+            Your browser then fetches the clip directly from their
+            servers, so, as with any website, they see your IP address.
+            Previews are not recorded as plays.
+          </li>
+          <li>
+            <strong>Spotify (full-track playback)</strong> — only if you
+            turn it on. Spotify&apos;s own player then runs in this page
+            and streams the music; to work, it is given a short-lived
+            Spotify access token in your browser. Tracks played this way
+            are ordinary Spotify plays and appear in your history like
+            any others. You can turn it off again by disconnecting and
+            reconnecting Spotify.
+          </li>
         </ul>
       </Section>
 
@@ -160,8 +178,8 @@ export default function PrivacyPage() {
           signed in, plus short-lived cookies during the Google sign-in
           itself. If you open the demo, one more cookie remembers that
           you are browsing the sample data. Display preferences (theme,
-          density) are kept in your browser&apos;s local storage and never
-          sent to us. We do not set advertising or analytics cookies.
+          density, player volume) are kept in your browser&apos;s local
+          storage and never sent to us. We do not set advertising or analytics cookies.
         </p>
       </Section>
 

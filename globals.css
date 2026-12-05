@@ -1239,3 +1239,314 @@ a.day-pager-link:hover { background: var(--ink); color: var(--paper); }
   .almanac-note { gap: 12px; }
   .almanac-note-text { font-size: 16px; }
 }
+
+/* ─────────────────────────────────────────────────────
+   In-page player
+   A bar docked to the bottom of the window (components/player/PlayerBar)
+   and play buttons laid over covers in the lists (PlayCover).
+   ───────────────────────────────────────────────────── */
+
+/* Leave room for the docked bar so the footer isn't hidden behind it. */
+html[data-player="on"] body { padding-bottom: var(--player-height, 74px); }
+
+/* The "gathering genres" note sits in the same corner; move it above the bar. */
+.enrich-note { bottom: 16px; }
+html[data-player="on"] .enrich-note { bottom: calc(var(--player-height, 74px) + 12px); }
+
+/* ── Covers that play ── */
+.play-cover {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  line-height: 0;
+}
+.play-cover-btn {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  background: color-mix(in srgb, var(--ink) 60%, transparent);
+  color: var(--paper);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.play-cover[data-round="true"] .play-cover-btn { border-radius: 50%; }
+.play-cover:hover .play-cover-btn,
+.list-row:hover .play-cover-btn,
+.play-row:hover .play-cover-btn,
+.play-cover-btn:focus-visible,
+.play-cover[data-active="true"] .play-cover-btn { opacity: 1; }
+.play-cover-btn:focus-visible { outline-color: var(--ember); outline-offset: 1px; }
+.play-cover-glyph { display: flex; }
+
+/* Touch screens have no hover to reveal the button, so it sits on the
+   cover's corner as a small badge instead. The cover itself is the target. */
+@media (hover: none) {
+  .play-cover-btn {
+    opacity: 1;
+    background: transparent;
+    align-items: flex-end;
+    justify-content: flex-end;
+  }
+  .play-cover-glyph {
+    margin: 2px;
+    padding: 3px;
+    border-radius: 50%;
+    background: var(--ink);
+    color: var(--paper);
+  }
+  .play-cover-glyph svg { width: 9px; height: 9px; }
+  .play-cover[data-active="true"] .play-cover-btn {
+    background: color-mix(in srgb, var(--ink) 60%, transparent);
+    align-items: center;
+    justify-content: center;
+  }
+  .play-cover[data-active="true"] .play-cover-glyph { margin: 0; padding: 0; background: none; }
+  .play-cover[data-active="true"] .play-cover-glyph svg { width: 16px; height: 16px; }
+}
+
+.player-spinner { animation: player-spin 0.8s linear infinite; }
+@keyframes player-spin { to { transform: rotate(360deg); } }
+
+/* ── The bar ──
+   Sits below the masthead's stacking level (50) so the settings popover and
+   the import dialog, which belong to the masthead, open over it. */
+.player-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 40;
+  background: var(--paper);
+  border-top: 2px solid var(--ink);
+  box-shadow: 0 -10px 28px rgba(0, 0, 0, 0.10);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  animation: player-rise 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes player-rise {
+  from { transform: translateY(100%); }
+  to   { transform: none; }
+}
+
+.player-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) auto minmax(0, 1.5fr) auto;
+  align-items: center;
+  gap: 22px;
+  max-width: 1380px;
+  margin: 0 auto;
+  padding: 10px 28px;
+}
+
+.player-track { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.player-track-text { min-width: 0; }
+.player-title {
+  font-family: var(--font-serif);
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: -0.005em;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.player-artist {
+  margin-top: 2px;
+  font-family: var(--font-mincho);
+  font-style: italic;
+  font-size: 12.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Phone-only third line; see the ≤720px block. */
+.player-phone-mode { display: none; }
+
+.player-controls { display: flex; align-items: center; gap: 6px; }
+.player-btn {
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  transition: background-color 0.15s ease, opacity 0.15s ease;
+}
+.player-btn:hover:not(:disabled) { background: var(--paper-2); }
+.player-btn:disabled { color: var(--dim); opacity: 0.45; cursor: default; }
+.player-btn-main { width: 40px; height: 40px; background: var(--ink); color: var(--paper); }
+.player-btn-main:hover:not(:disabled) { background: var(--ink); opacity: 0.85; }
+
+.player-scrub { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.player-time { min-width: 32px; font-size: 10.5px; color: var(--muted); text-align: center; }
+
+/* Range inputs (scrubber, volume): a hairline with a small ink thumb. The
+   played part is filled through --fill, set inline from the value. */
+.player-range {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 1;
+  min-width: 0;
+  height: 18px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.player-range::-webkit-slider-runnable-track {
+  height: 2px;
+  background: linear-gradient(to right, var(--ember) var(--fill, 0%), var(--paper-3) var(--fill, 0%));
+}
+.player-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 10px;
+  height: 10px;
+  margin-top: -4px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ink);
+}
+.player-range::-moz-range-track { height: 2px; background: var(--paper-3); }
+.player-range::-moz-range-progress { height: 2px; background: var(--ember); }
+.player-range::-moz-range-thumb {
+  width: 10px;
+  height: 10px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ink);
+}
+.player-range:disabled { cursor: default; opacity: 0.5; }
+
+.player-side { display: flex; align-items: center; gap: 14px; }
+.player-mode {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  white-space: nowrap;
+}
+.player-mode-label {
+  font-family: var(--font-sans);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--seal);
+}
+.player-mode-label[data-mode="spotify"] { color: var(--moss); }
+.player-mode-sub {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.player-mode-sub a { color: inherit; }
+.player-link {
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid currentColor;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.player-volume { display: flex; align-items: center; gap: 2px; }
+.player-volume .player-range { flex: none; width: 76px; }
+
+/* Notice / offer strip above the controls. */
+.player-strip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 7px 28px;
+  border-bottom: 1px solid var(--rule);
+  background: var(--paper-2);
+  font-family: var(--font-mincho);
+  font-style: italic;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--ink);
+  text-align: center;
+}
+.player-strip-x {
+  display: inline-flex;
+  flex-shrink: 0;
+  padding: 5px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.player-offer-actions { display: inline-flex; flex-shrink: 0; gap: 8px; }
+.player-offer-yes,
+.player-offer-no {
+  padding: 6px 12px;
+  border: 1px solid var(--ink);
+  font-family: var(--font-sans);
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.player-offer-yes { background: var(--ink); color: var(--paper); }
+.player-offer-yes:disabled { opacity: 0.6; cursor: progress; }
+.player-offer-no { border-color: var(--rule); background: transparent; color: var(--ink); font-weight: 500; }
+
+/* Progress hairline — phones only. */
+.player-line { display: none; height: 2px; background: var(--paper-3); }
+.player-line > div { height: 100%; background: var(--ember); }
+
+@media (max-width: 1024px) {
+  .player-main {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.1fr) auto;
+    gap: 14px;
+    padding: 10px 16px;
+  }
+  .player-volume .player-range { display: none; }
+  .player-strip { padding: 7px 16px; }
+}
+
+/* Phones: cover, title, play / next / close — and a hairline for progress.
+   Volume belongs to the hardware buttons here. */
+@media (max-width: 720px) {
+  .player-main {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 6px;
+    padding: 8px 10px 8px 12px;
+  }
+  .player-scrub,
+  .player-volume,
+  .player-mode,
+  .player-btn-prev { display: none; }
+  .player-line { display: block; }
+  .player-title { font-size: 14px; }
+  .player-artist { font-size: 12px; margin-top: 1px; }
+  .player-phone-mode {
+    display: block;
+    margin-top: 2px;
+    font-family: var(--font-mono);
+    font-size: 9px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--dim);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .player-strip { flex-wrap: wrap; gap: 8px 12px; padding: 7px 12px; font-size: 12px; }
+}

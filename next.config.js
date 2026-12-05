@@ -30,9 +30,11 @@ const nextConfig = {
     // loads but Fast Refresh can't run, so no event handlers attach).
     // Keep the strict policy for production only.
     const isDev = process.env.NODE_ENV !== 'production';
+    // sdk.scdn.co serves Spotify's Web Playback SDK, which the in-page
+    // player loads on demand — Spotify does not allow it to be self-hosted.
     const scriptSrc = isDev
-      ? "script-src 'self' 'unsafe-inline' 'unsafe-eval'"
-      : "script-src 'self' 'unsafe-inline'";
+      ? "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://sdk.scdn.co"
+      : "script-src 'self' 'unsafe-inline' https://sdk.scdn.co";
 
     return [
       {
@@ -74,6 +76,15 @@ const nextConfig = {
               //   • Spotify accounts for the OAuth callback handshake.
               //   • Sentry's wildcard ingest so error reports go through.
               "connect-src 'self' https://api.spotify.com https://accounts.spotify.com https://*.ingest.sentry.io https://*.sentry.io",
+              // The in-page player's audio:
+              //   • preview clips come straight from Deezer's and Apple's
+              //     CDNs (see lib/previews.ts);
+              //   • data: is a split-second silent clip used to unlock audio
+              //     inside the click that starts playback (Safari);
+              //   • blob: is how Spotify's player feeds its stream.
+              "media-src 'self' data: blob: https://*.dzcdn.net https://audio-ssl.itunes.apple.com",
+              // Spotify's player does its work in a hidden frame it creates.
+              "frame-src https://sdk.scdn.co",
               // Block embedding entirely — nothing in this app should
               // render inside an iframe.
               "frame-ancestors 'none'",

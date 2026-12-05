@@ -22,6 +22,7 @@ SoundSage records what you've been listening to on Spotify and renders the patte
   3. **Last.fm scrobble import** — only offered while Last.fm's API accepts the app's key. As of December 2026 it answers every call with "Pro subscription required", so the option hides itself (`lastFmAvailable()`).
 - **Demo mode** — anonymous visitors hit `/demo/start` and explore a live dashboard: a generated listener whose history is extended every few minutes, with a simulated now-playing. No Google/Spotify account required, and nothing depends on a real user's data.
 - **Landing page** for signed-out visitors, with live figures from the demo
+- **In-page player** — press play on any track, artist or album and it plays in a bar docked to the bottom of the window, which stays put as you move between tabs. Everyone (the demo included) hears 30-second previews; listeners with Spotify Premium can opt in to full tracks (see below)
 - **Export** — Settings → Download my history (CSV; `/api/account/export?format=json` for JSON)
 - **Genres, portraits and artwork** filled in by resumable enrichment batches (see below)
 - **Mobile-responsive** layout — masthead, tabs, charts, and lists all collapse correctly down to ~360px viewports
@@ -190,6 +191,15 @@ Plays arrive without genres (Spotify removed them from artist objects) and histo
 Batches run **inside requests**, never as detached background work: Cloud Run only gives a container CPU while it is answering a request. The browser loops on `POST /api/enrich` while there is work for the signed-in user (`components/EnrichmentRunner.tsx`), and the 15-minute cron runs a batch for everyone. The same rule is why the ZIP import runs inside the upload request and why connecting Spotify waits for the first sync before redirecting.
 
 ---
+
+## In-page player
+
+`components/player/` — `PlayerProvider` (engine + state, mounted in the root layout), `PlayerBar` (the docked bar) and `PlayCover` (the play buttons laid over covers in the lists). Two ways a track gets played:
+
+- **Previews** (default, and the only option in the demo) — a 30-second clip in a plain `<audio>` element. Spotify no longer gives preview clips to apps like this, so `lib/previews.ts` finds them in Deezer's public catalogue (by artist + title, then by the recording's ISRC) with Apple's iTunes Search as a second source; no API keys. Deezer's clip URLs are signed and lapse after ~15 minutes, so Redis remembers *which* Deezer track matched and a fresh URL is fetched when needed. Previews are not recorded as plays.
+- **Full tracks** (opt-in, Spotify Premium) — Spotify's Web Playback SDK, loaded on demand from `sdk.scdn.co`; the page becomes a Spotify device called "SoundSage". It needs three extra scopes (`streaming`, `user-read-private`, `user-modify-playback-state`), which are requested only when the listener chooses "Enable full-track playback" (player bar or Settings) — a plain connect stays read-only. `/api/spotify/player-token` hands the browser the short-lived access token the SDK requires; `/api/spotify/player/play` starts the queue on the page's device. These are real Spotify plays, so they reach the almanac through the normal sync. Anything that stops this working (no Premium, unsupported browser, Spotify unreachable) falls back to previews with a one-line explanation.
+
+The CSP in `next.config.js` allows exactly what this needs: `script-src`/`frame-src` for `sdk.scdn.co`, and `media-src` for the two preview CDNs.
 
 ## Demo mode internals
 
