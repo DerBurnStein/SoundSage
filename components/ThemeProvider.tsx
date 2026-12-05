@@ -30,8 +30,13 @@ import type {
   NumberFormatId,
 } from '../types';
 
+// The home page is the Listen page for anyone signed in (see app/page.tsx)
+// and the landing page for everyone else, which keeps the plain washi
+// palette — hence '' is resolved separately, below. Pages that belong to no
+// tab (privacy, terms, a 404) use the Overview palette, the site's default.
 const TAB_FROM_SEGMENT: Record<string, TabId> = {
-  '':        'overview',
+  playlists: 'listen',
+  overview:  'overview',
   history:   'history',
   patterns:  'patterns',
   tracks:    'tracks',
@@ -84,16 +89,21 @@ interface ThemeProviderProps {
   /** Server-side default — used for the initial render to avoid hydration drift. */
   theme?:   ThemeId;
   density?: DensityId;
+  /** Whether the visitor has a session (or is in the demo): decides what the home page is. */
+  signedIn?: boolean;
   children: React.ReactNode;
 }
 
 export function ThemeProvider({
   theme:   initialTheme   = 'paper',
   density: initialDensity = 'regular',
+  signedIn = false,
   children,
 }: ThemeProviderProps) {
   const pathname = usePathname();
-  const tab      = TAB_FROM_SEGMENT[pathname.split('/')[1] ?? ''] ?? 'overview';
+  const segment  = pathname.split('/')[1] ?? '';
+  const tab: TabId =
+    segment === '' ? (signedIn ? 'listen' : 'overview') : (TAB_FROM_SEGMENT[segment] ?? 'overview');
 
   const [theme,        setThemeState]        = useState<ThemeId>(initialTheme);
   const [density,      setDensityState]      = useState<DensityId>(initialDensity);

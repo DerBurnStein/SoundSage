@@ -24,8 +24,8 @@ const SECTIONS: { kanji: string; title: string; body: string }[] = [
   },
   {
     kanji: '三',
-    title: 'Charts that are yours',
-    body: 'Most-played tracks, artists and albums over a week, a month, a year, or since you began. Press play on any of them to hear it again.',
+    title: 'A room to listen in',
+    body: 'Your playlists, your charts, and suggestions drawn from what you already love — all playable on the page, with lyrics and the story of each song beside it.',
   },
   {
     kanji: '四',
@@ -36,7 +36,7 @@ const SECTIONS: { kanji: string; title: string; body: string }[] = [
 
 const STEPS: { n: string; title: string; body: string }[] = [
   { n: '01', title: 'Sign in', body: 'A Google account identifies you. Nothing is posted anywhere.' },
-  { n: '02', title: 'Connect Spotify', body: 'Read-only access to what you play. New plays are noted every fifteen minutes.' },
+  { n: '02', title: 'Connect Spotify', body: 'Read-only access to what you play and to your playlists. New plays are noted every fifteen minutes.' },
   {
     n: '03',
     title: 'Fill in the past',

@@ -51,7 +51,7 @@ export function TrackRankList({ title, kicker, items, seeAllHref, dateLabel, tim
   return (
     <RankListShell title={title} kicker={kicker} seeAllHref={seeAllHref}>
      {/* Pressing play on a row starts it and queues the rest of the chart. */}
-     <TrackQueue tracks={items.map(toPlayerTrack)}>
+     <TrackQueue tracks={items.map(toPlayerTrack)} source={{ label: title }}>
       {items.map((it, i) => (
         // Key by rank index, not track id. The row represents "rank N" — its
         // bar should settle to whatever proportion currently belongs at that

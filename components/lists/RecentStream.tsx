@@ -256,7 +256,7 @@ function RecentStreamShell({ events, animateInsert, timeFormat, timeZone, kicker
           pointerEvents: 'none',
         }} />
 
-       <TrackQueue tracks={queue}>
+       <TrackQueue tracks={queue} source={{ label: typeof title === 'string' ? title : 'Recently played' }}>
         {events.map((ev, i) => (
           <div
             key={ev.id}

@@ -94,12 +94,27 @@ function fromDeezer(t: DeezerTrack): PreviewCandidate | null {
   };
 }
 
+// Deezer rations requests by IP address, and from a shared cloud address
+// the ration is often already spent — it then answers every search with an
+// error. Worth a line in the log (not one per lookup) so the reason previews
+// are all coming from the second catalogue is on record.
+let deezerNotedAt = 0;
+function noteDeezerSilence(why: string): void {
+  const now = Date.now();
+  if (now - deezerNotedAt < 10 * 60_000) return;
+  deezerNotedAt = now;
+  logger.info({ why }, 'previews: Deezer did not answer; relying on the other catalogue');
+}
+
 /** Search results, or null when Deezer couldn't be asked (down, timed out, over quota). */
 async function deezerSearch(query: string): Promise<PreviewCandidate[] | null> {
   const data = await getJson<{ data?: DeezerTrack[]; error?: unknown }>(
     `https://api.deezer.com/search?q=${encodeURIComponent(query)}&limit=15`
   );
-  if (!data || data.error || !Array.isArray(data.data)) return null;
+  if (!data || data.error || !Array.isArray(data.data)) {
+    noteDeezerSilence(data?.error ? JSON.stringify(data.error).slice(0, 160) : 'no response');
+    return null;
+  }
   return data.data.map(fromDeezer).filter((c): c is PreviewCandidate => c !== null);
 }
 

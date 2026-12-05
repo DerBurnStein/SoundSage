@@ -10,6 +10,7 @@ interface MotifRailProps {
 
 export function MotifRail({ tab }: MotifRailProps) {
   const LABEL: Record<TabId, string> = {
+    listen:   '琴 · koto',
     overview: '雲 · clouds',
     history:  '竹 · bamboo',
     patterns: '桜 · sakura',
@@ -24,6 +25,7 @@ export function MotifRail({ tab }: MotifRailProps) {
   // ties the chip to the live subtheme overrides; literal hex keeps the
   // masthead feeling stable.
   const CHIP: Record<TabId, { bg: string; border: string; text: string }> = {
+    listen:   { bg: '#e9eddc', border: '#3f6b4a', text: '#24402f' }, // matcha + pine
     overview: { bg: '#f0e8d6', border: '#14120e', text: '#3a342a' }, // washi + sumi
     history:  { bg: '#e8ecec', border: '#0b2545', text: '#0b2545' }, // ice + Hokusai navy
     patterns: { bg: '#fde7ec', border: '#c8456c', text: '#7a2a44' }, // pastel pink + crimson
@@ -41,6 +43,7 @@ export function MotifRail({ tab }: MotifRailProps) {
       overflow: 'hidden',
     }}>
       <svg viewBox="0 0 1200 96" preserveAspectRatio="xMidYMid slice" width="100%" height="100%">
+        {tab === 'listen'   && <KotoStrings />}
         {tab === 'overview' && <CloudBands  />}
         {tab === 'history'  && <BambooGrove />}
         {tab === 'patterns' && <SakuraSprigs/>}
@@ -70,6 +73,40 @@ export function MotifRail({ tab }: MotifRailProps) {
 // ─────────────────────────────────────────────────────
 // SVG sub-components — no props needed; use CSS vars.
 // ─────────────────────────────────────────────────────
+
+/** The strings of a koto, with its bridges marching across them on the diagonal. */
+function KotoStrings() {
+  const strings = [18, 28, 38, 48, 58, 68, 78];
+  const runs = [150, 520, 890];
+  return (
+    <g>
+      {strings.map((y, i) => (
+        <line key={y} x1="0" y1={y} x2="1200" y2={y} stroke="var(--ink)" strokeWidth={i % 3 === 0 ? 1.3 : 0.8} opacity="0.5" />
+      ))}
+      {runs.map((x0, r) =>
+        strings.map((y, i) => {
+          const x = x0 + i * 34;
+          return (
+            <path
+              key={`${r}-${i}`}
+              d={`M ${x - 7} ${y + 9} L ${x} ${y - 6} L ${x + 7} ${y + 9} Z`}
+              fill="var(--seal)"
+              opacity={0.92 - r * 0.16}
+            />
+          );
+        })
+      )}
+      {/* A plucked string, still ringing. */}
+      <g fill="none" stroke="var(--seal)" strokeWidth="1.5">
+        <circle cx="1120" cy="48" r="9" opacity="0.85" />
+        <circle cx="1120" cy="48" r="20" opacity="0.5" />
+        <circle cx="1120" cy="48" r="32" opacity="0.25" />
+      </g>
+      <rect x="14" y="14" width="30" height="30" fill="var(--seal)" />
+      <text x="29" y="36" textAnchor="middle" fontFamily="var(--font-mincho)" fontSize="20" fontWeight="700" fill="var(--paper)">聴</text>
+    </g>
+  );
+}
 
 function CloudBands() {
   return (

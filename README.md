@@ -9,7 +9,8 @@ SoundSage records what you've been listening to on Spotify and renders the patte
 
 ## What's here
 
-- **Five tabs**, each with its own colour palette and section motifs:
+- **Six tabs**, each with its own colour palette and section motifs:
+  - **Listen** (matcha green / pine) — the home page for anyone signed in: a place to put music on. The listener's playlists and Liked Songs, what they were last playing, and shelves of suggestions (see *Listen* below)
   - **Overview** (washi cream / vermilion) — lede with change against the previous period, KPIs, daily/hourly/genre charts, top tracks + artists with artwork, streaks and records
   - **History** (Hokusai blue / gold) — a year calendar (one square per day), a page for any single day, today / yesterday / week views
   - **Patterns** (sakura rose / plum) — weekday-vs-weekend split, time-of-day ratios, seasonal genre shifts, audio-feature mood clusters
@@ -22,7 +23,8 @@ SoundSage records what you've been listening to on Spotify and renders the patte
   3. **Last.fm scrobble import** — only offered while Last.fm's API accepts the app's key. As of December 2026 it answers every call with "Pro subscription required", so the option hides itself (`lastFmAvailable()`).
 - **Demo mode** — anonymous visitors hit `/demo/start` and explore a live dashboard: a generated listener whose history is extended every few minutes, with a simulated now-playing. No Google/Spotify account required, and nothing depends on a real user's data.
 - **Landing page** for signed-out visitors, with live figures from the demo
-- **In-page player** — press play on any track, artist or album and it plays in a bar docked to the bottom of the window, which stays put as you move between tabs. Everyone (the demo included) hears 30-second previews; listeners with Spotify Premium can opt in to full tracks (see below)
+- **In-page player** — press play on any track, artist, album or playlist and it plays in a bar docked to the bottom of the window, which stays put as you move between tabs. Everyone (the demo included) hears 30-second previews; listeners with Spotify Premium can opt in to full tracks (see below)
+- **Now Playing panel** — a column beside the page while something plays: the sleeve at full size, lyrics (following along line by line with full-track playback), the listener's own history with the song, release details, credits, the artist, and what is queued next. It takes its colour from the sleeve
 - **Export** — Settings → Download my history (CSV; `/api/account/export?format=json` for JSON)
 - **Genres, portraits and artwork** filled in by resumable enrichment batches (see below)
 - **Mobile-responsive** layout — masthead, tabs, charts, and lists all collapse correctly down to ~360px viewports
@@ -94,7 +96,8 @@ Artists known only by name (history imports carry no artist ids) get a placehold
 ## Tests
 
 ```bash
-npm test            # unit tests (vitest) — pure logic: demo engine, streaks, genres, mood, dates
+npm test            # unit tests (vitest) — pure logic: demo engine, streaks, genres, mood, dates,
+                    # and the Listen page's mapping, lyrics, suggestions, credits and sleeve colour
 npm run test:e2e    # browser tests (Playwright) against the demo; needs docker compose up
 ```
 
@@ -200,6 +203,38 @@ Batches run **inside requests**, never as detached background work: Cloud Run on
 - **Full tracks** (opt-in, Spotify Premium) — Spotify's Web Playback SDK, loaded on demand from `sdk.scdn.co`; the page becomes a Spotify device called "SoundSage". It needs three extra scopes (`streaming`, `user-read-private`, `user-modify-playback-state`), which are requested only when the listener chooses "Enable full-track playback" (player bar or Settings) — a plain connect stays read-only. `/api/spotify/player-token` hands the browser the short-lived access token the SDK requires; `/api/spotify/player/play` starts the queue on the page's device. These are real Spotify plays, so they reach the almanac through the normal sync. Anything that stops this working (no Premium, unsupported browser, Spotify unreachable) falls back to previews with a one-line explanation.
 
 The CSP in `next.config.js` allows exactly what this needs: `script-src`/`frame-src` for `sdk.scdn.co`, and `media-src` for the two preview CDNs.
+
+### Now Playing panel
+
+`components/player/NowPlayingPanel.tsx`, opened from the bar (and automatically with the first play of a visit, where it has room). From 1366px up it docks: `<html data-panel="on">` gives `body` a right padding of `--panel-width`, so the page — masthead included — simply becomes narrower, never narrower than the 1024px the desktop layout needs. Below that it is a sheet over the page; on phones it also carries the scrubber and "previous" button the bar has no room for. Each card fetches its own data, keyed by track:
+
+| Card | Route | Source |
+|---|---|---|
+| Lyrics | `/api/player/lyrics` | [LRCLIB](https://lrclib.net) (`lib/lyrics.ts`), an open lyrics database: no key. Timed lyrics are parsed from LRC (`lib/lyrics-parse.ts`) and only trusted when the entry's length matches the track's to within 3 s. They follow playback in full-track mode; a 30-second preview starts mid-song, so there they are shown as plain text |
+| In your almanac | `/api/player/info` | The listener's own events: plays, rank, first / last heard, busiest month (`lib/track-info.ts`) |
+| About the song | `/api/player/info` | Spotify's catalogue, app token: release date, position on the record, ℗ line. Cached 30 days |
+| Credits | `/api/player/credits` | MusicBrainz, by the recording's ISRC (`lib/credits.ts`): two paced requests per new track, cached 30 days. Coverage is uneven, so "nothing" is normal and the card then lists only the artists |
+| About the artist, Next up | `/api/player/info`, player state | — |
+
+The panel's colour comes from the artwork: `useArtworkTint` draws the smallest rendition onto a canvas (Spotify's image CDN allows cross-origin reads) and `lib/artwork-tint.ts` finds the hue that carries the most colour — not the average, which would be a mud that appears nowhere on the sleeve. The result is set as `--np-*` custom properties, registered with `@property` so one sleeve's colour fades into the next.
+
+## Listen
+
+`/` for anyone with a session (`app/page.tsx` → `components/listen/ListenHome.tsx`); the almanac's overview moved to `/overview`. Shelves of cards, top to bottom: recent plays, playlists, suggestions, and the month's most-played.
+
+**Playlists** (`lib/spotify-library.ts`, pages under `/playlists`). Read-only, with two of Spotify's rules built in:
+
+- They need `playlist-read-private` (plus `playlist-read-collaborative`), which is now part of every connect. Connections made earlier lack it: those listeners get Liked Songs (`user-library-read`, which they have) and a "Show my playlists" prompt that re-runs the connect flow.
+- Spotify only returns the *tracks* of playlists the listener made or co-edits. Followed playlists are listed, marked "Opens in Spotify".
+
+Responses are mapped in `lib/library-map.ts`, which reads both of Spotify's spellings (the 2026 API renamed a playlist's `tracks` to `items` and each entry's `track` to `item`). Every track that passes through is upserted into the shared `tracks` table so previews, lyrics and the panel work for music the listener hasn't played; nothing about *who* has it in a playlist is stored. The demo's playlists are generated from its catalogue (`lib/demo/playlists.ts`).
+
+**Suggestions** (`lib/recommendations.ts`). Spotify's recommendation and related-artist endpoints are closed to apps like this one, so:
+
+- *From the almanac* (fast, three queries): what the listener tends to play at this hour, old favourites gone quiet, albums once played through. Picked from the top candidates with a per-day seed, so a shelf holds steady through the day and changes tomorrow.
+- *From the catalogues* (a few seconds the first time each day, then cached 12 h): albums by their top artists that they have never played (Spotify's catalogue, app token), and "Because you listen to X" — artists near a favourite, minus anyone already in their history, matched back to Spotify by artist search so every suggestion is an ordinary playable track. "Near" comes from `lib/similar-artists.ts`: Deezer's related artists when Deezer answers, otherwise ListenBrainz's similar artists (found by the artist's MusicBrainz id, which is looked up once and remembered). The fallback matters in production: Deezer rations requests per IP address, and from Cloud Run's shared addresses it answers almost nothing — which is also why previews there come from Apple.
+
+Only artist names are ever sent to a catalogue; none is told whose listening prompted the question.
 
 ## Demo mode internals
 

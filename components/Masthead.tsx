@@ -23,6 +23,7 @@ import type { TabId, TimeRange } from '../types';
 // Constants
 // ─────────────────────────────────────────────────────
 const NAV_ITEMS: { id: TabId; label: string }[] = [
+  { id: 'listen',    label: 'Listen'    },
   { id: 'overview',  label: 'Overview'  },
   { id: 'history',   label: 'History'   },
   { id: 'patterns',  label: 'Patterns'  },
@@ -90,7 +91,9 @@ export function Masthead({ today, edition, localizeDate }: MastheadProps) {
     observer.observe(header);
     return () => observer.disconnect();
   }, []);
-  const activeTab = (pathname.split('/')[1] || 'overview') as TabId;
+  // The home page and the playlist pages are the Listen tab.
+  const segment = pathname.split('/')[1] ?? '';
+  const activeTab = (segment === '' || segment === 'playlists' ? 'listen' : segment) as TabId;
 
   return (
     <header ref={headerRef} className="masthead" style={{
@@ -118,7 +121,7 @@ export function Masthead({ today, edition, localizeDate }: MastheadProps) {
       }}>
         <Link
           href="/"
-          aria-label="SoundSage — overview"
+          aria-label="SoundSage — home"
           style={{ display: 'flex', alignItems: 'center', gap: 18, flexShrink: 0, textDecoration: 'none' }}
         >
           {/* Hanko seal mark — 聴 = "to listen" */}
@@ -203,7 +206,7 @@ export function Masthead({ today, edition, localizeDate }: MastheadProps) {
           {NAV_ITEMS.map((n, i) => (
             <Link
               key={n.id}
-              href={n.id === 'overview' ? '/' : `/${n.id}`}
+              href={n.id === 'listen' ? '/' : `/${n.id}`}
               aria-current={activeTab === n.id ? 'page' : undefined}
               style={{
                 border: 'none', textDecoration: 'none',
@@ -252,7 +255,7 @@ function TimeRangePicker() {
   const pathname     = usePathname();
   const [isPending, startTransition] = useTransition();
   const range        = (searchParams.get('range') ?? '4w') as TimeRange;
-  const onRangeRoute = pathname === '/'
+  const onRangeRoute = pathname === '/overview'
                     || pathname === '/patterns'
                     || pathname === '/tracks'
                     || pathname === '/artists';
