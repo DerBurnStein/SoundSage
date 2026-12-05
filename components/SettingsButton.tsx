@@ -11,6 +11,7 @@ import { signOut, useSession } from 'next-auth/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Caps, Mono } from './primitives';
 import { useTheme } from './ThemeProvider';
+import { usePlayer, type PlayerEngine } from './player/PlayerProvider';
 import type {
   ThemeId, DensityId, AccentId, NumberFormatId,
 } from '../types';
@@ -32,6 +33,10 @@ const ACCENT_OPTIONS: { id: AccentId; swatch: string; label: string }[] = [
   { id: 'ember', swatch: 'var(--ember)', label: 'Warm'  },
   { id: 'moss',  swatch: 'var(--moss)',  label: 'Cool'  },
 ];
+const ENGINE_OPTIONS: { id: PlayerEngine; label: string }[] = [
+  { id: 'spotify', label: 'Full tracks' },
+  { id: 'preview', label: 'Previews'    },
+];
 const NUMBER_FORMAT_OPTIONS: { id: NumberFormatId; label: string }[] = [
   { id: 'grouped', label: '1,234' },
   { id: 'plain',   label: '1234'  },
@@ -51,6 +56,8 @@ export function SettingsButton() {
   const { data: session, status } = useSession();
   const isDemo = session?.demo === true;
   const queryClient = useQueryClient();
+  const player = usePlayer();
+  const [enablingPlayback, setEnablingPlayback] = useState(false);
   const [open, setOpen]               = useState(false);
   const [conn, setConn]               = useState<SpotifyConnInfo | null>(null);
   const [syncing, setSyncing]         = useState(false);
@@ -416,6 +423,54 @@ export function SettingsButton() {
                 </div>
               </Section>
 
+              {/* In-page player. Only shown once Spotify is connected —
+                  before that there is nothing to choose between. */}
+              {player.fullPlayback !== 'unavailable' && (
+                <>
+                  <Divider />
+                  <Section label="Playback">
+                    {player.fullPlayback === 'on' ? (
+                      <>
+                        <SegmentedControl
+                          options={ENGINE_OPTIONS}
+                          value={player.engine}
+                          onChange={(v) => player.setEngine(v as PlayerEngine)}
+                        />
+                        <Hint>
+                          {player.blocked === 'premium'
+                            ? 'Spotify only plays whole tracks here for Premium accounts, so you’re hearing 30-second previews.'
+                            : player.blocked === 'unsupported'
+                              ? 'This browser can’t run Spotify’s player, so you’re hearing 30-second previews.'
+                              : player.engine === 'spotify'
+                                ? 'Press play on any track to hear it in full. This page appears in your Spotify devices as “SoundSage”.'
+                                : 'Playing 30-second previews. They aren’t counted as plays.'}
+                        </Hint>
+                      </>
+                    ) : (
+                      <>
+                        <Hint>
+                          Tracks play here as 30-second previews. With Spotify
+                          Premium they can play in full: Spotify will ask you to
+                          let SoundSage play music on this page.
+                        </Hint>
+                        <div style={{ marginTop: 10 }}>
+                          <ActionButton
+                            disabled={enablingPlayback}
+                            onClick={async () => {
+                              setEnablingPlayback(true);
+                              await player.enableFullPlayback();
+                              setEnablingPlayback(false);
+                            }}
+                          >
+                            {enablingPlayback ? 'Opening Spotify…' : 'Enable full-track playback'}
+                          </ActionButton>
+                        </div>
+                      </>
+                    )}
+                  </Section>
+                </>
+              )}
+
               <Divider />
 
               <Section label="Account">
@@ -577,6 +632,24 @@ function Section({
   return (
     <div style={{ marginBottom: 16 }}>
       <Caps>{label}</Caps>
+      {children}
+    </div>
+  );
+}
+
+/** A short explanatory line under a setting. */
+function Hint({ children }: { children: React.ReactNode }) {
+  return (
+    <div
+      style={{
+        marginTop: 8,
+        fontFamily: 'var(--font-mincho)',
+        fontStyle: 'italic',
+        fontSize: 12.5,
+        color: 'var(--muted)',
+        lineHeight: 1.45,
+      }}
+    >
       {children}
     </div>
   );

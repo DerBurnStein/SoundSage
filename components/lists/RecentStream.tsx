@@ -18,10 +18,11 @@
 
 'use client';
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useSession } from 'next-auth/react';
-import { Caps, Artwork, SpotifyLink, cleanTrackName } from '../primitives';
+import { Caps, SpotifyLink, cleanTrackName } from '../primitives';
+import { PlayCover, TrackQueue } from '../player/PlayCover';
 import { useTheme } from '../ThemeProvider';
 import type { RecentEvent, RecentHistoryResponse } from '../../types';
 
@@ -152,6 +153,20 @@ function RecentStreamShell({ events, animateInsert, timeFormat, timeZone, kicker
   // shifts them down.
   const prevPositionsRef = useRef<Map<string, number>>(new Map());
 
+  // Pressing play on a row starts it and queues the plays listed after it.
+  const queue = useMemo(
+    () =>
+      events.map((ev) => ({
+        id: ev.track.id,
+        name: cleanTrackName(ev.track.name),
+        artist: ev.track.artists.map((a) => a.name).join(', ') || 'Unknown artist',
+        album: ev.track.album.name || null,
+        imageUrl: ev.track.album.imageUrl,
+        durationMs: ev.track.durationMs || null,
+      })),
+    [events]
+  );
+
   useLayoutEffect(() => {
     if (!animateInsert) {
       // Still record positions so a later toggle to animateInsert=true
@@ -241,10 +256,12 @@ function RecentStreamShell({ events, animateInsert, timeFormat, timeZone, kicker
           pointerEvents: 'none',
         }} />
 
+       <TrackQueue tracks={queue}>
         {events.map((ev, i) => (
           <div
             key={ev.id}
             data-event-id={ev.id}
+            className="play-row"
             style={{
               display: 'grid', gridTemplateColumns: '24px 36px minmax(0, 1fr) auto',
               alignItems: 'center', gap: 12, padding: '7px 0',
@@ -257,7 +274,7 @@ function RecentStreamShell({ events, animateInsert, timeFormat, timeZone, kicker
               borderRadius: '50%', position: 'relative', zIndex: 1,
               boxShadow: '0 0 0 3px var(--paper)',
             }} />
-            <Artwork src={ev.track.album.imageUrl} size={36} fallback="曲" />
+            <PlayCover index={i} src={ev.track.album.imageUrl} size={36} fallback="曲" />
             <div style={{ minWidth: 0 }}>
               <div style={{
                 fontFamily: 'var(--font-serif)', fontSize: 15, fontWeight: 500,
@@ -280,6 +297,7 @@ function RecentStreamShell({ events, animateInsert, timeFormat, timeZone, kicker
             )}
           </div>
         ))}
+       </TrackQueue>
       </div>
      </div>
     </section>

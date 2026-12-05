@@ -140,10 +140,11 @@ export function EnrichmentRunner() {
     <div
       role="status"
       aria-live="polite"
+      // The class lifts the note clear of the player bar when that is open.
+      className="enrich-note"
       style={{
         position: 'fixed',
         left: 16,
-        bottom: 16,
         zIndex: 60,
         display: 'flex',
         alignItems: 'center',

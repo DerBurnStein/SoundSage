@@ -35,7 +35,15 @@ test.describe('signed out', () => {
   });
 
   test('personal endpoints refuse anonymous requests', async ({ request }) => {
-    for (const path of ['/api/stats/overview', '/api/history/recent', '/api/account/export', '/api/enrich']) {
+    for (const path of [
+      '/api/stats/overview',
+      '/api/history/recent',
+      '/api/account/export',
+      '/api/enrich',
+      '/api/player/preview?id=4u7EnebtmKWzUH433cf5Qv',
+      '/api/player/queue?artist=4Z8W4fKeB5YxbusRsdQVPb',
+      '/api/spotify/player-token',
+    ]) {
       expect((await request.get(`${base}${path}`)).status(), path).toBe(401);
     }
   });
@@ -203,5 +211,188 @@ test.describe('demo dashboard', () => {
       }));
       expect(scroll, path).toBeLessThanOrEqual(client);
     }
+  });
+});
+
+// The in-page player, in the form everyone gets: 30-second previews. The
+// clip lookup is stubbed with a couple of seconds of silence so the suite
+// doesn't depend on Deezer being reachable (or on what it has in stock);
+// one test at the end goes through the real lookup.
+test.describe('player (demo)', () => {
+  /** A silent WAV as a data: URI — playable under the page's media-src policy. */
+  function silentClip(seconds: number): string {
+    const samples = Math.round(8000 * seconds);
+    const wav = Buffer.alloc(44 + samples, 128);
+    wav.write('RIFF', 0, 'ascii');
+    wav.writeUInt32LE(36 + samples, 4);
+    wav.write('WAVEfmt ', 8, 'ascii');
+    wav.writeUInt32LE(16, 16);
+    wav.writeUInt16LE(1, 20); // PCM
+    wav.writeUInt16LE(1, 22); // mono
+    wav.writeUInt32LE(8000, 24);
+    wav.writeUInt32LE(8000, 28);
+    wav.writeUInt16LE(1, 32);
+    wav.writeUInt16LE(8, 34);
+    wav.write('data', 36, 'ascii');
+    wav.writeUInt32LE(samples, 40);
+    return `data:audio/wav;base64,${wav.toString('base64')}`;
+  }
+
+  async function stubClips(page: Page, seconds: number, missing: (id: string) => boolean = () => false) {
+    await page.route('**/api/player/preview*', async (route) => {
+      const id = new URL(route.request().url()).searchParams.get('id') ?? '';
+      if (missing(id)) {
+        await route.fulfill({ status: 404, json: { error: 'no_preview' } });
+        return;
+      }
+      await route.fulfill({
+        json: { url: silentClip(seconds), source: 'deezer', link: 'https://www.deezer.com/track/1', expiresAt: null },
+      });
+    });
+  }
+
+  test.beforeEach(async ({ page }) => {
+    await enterDemo(page);
+  });
+
+  test('pressing play on a track opens the player and plays it', async ({ page }) => {
+    await stubClips(page, 20);
+    await page.goto(`${base}/tracks`);
+    const rows = page.locator('.rank-row');
+    const firstTitle = (await rows.first().locator('.rank-row-title').innerText()).trim();
+    const secondTitle = (await rows.nth(1).locator('.rank-row-title').innerText()).trim();
+
+    // No player until something is played.
+    await expect(page.getByRole('region', { name: 'Player' })).toHaveCount(0);
+
+    await rows.first().getByRole('button', { name: /^Play / }).click();
+    const bar = page.getByRole('region', { name: 'Player' });
+    await expect(bar.getByRole('button', { name: 'Pause', exact: true })).toBeVisible({ timeout: 10_000 });
+    await expect(bar.locator('.player-title')).toHaveText(firstTitle);
+    await expect(bar.locator('.player-mode')).toContainText(/30-second preview/i);
+    await expect(bar.getByRole('link', { name: /via Deezer/i })).toBeVisible();
+    // The demo can't be offered Spotify playback.
+    await expect(bar.getByRole('button', { name: /hear it in full/i })).toHaveCount(0);
+    // The row that is playing says so, and the masthead follows along.
+    await expect(rows.first().getByRole('button', { name: /^Pause / })).toBeVisible();
+    await expect(page.locator('.masthead-now-playing')).toContainText('Previewing');
+
+    // It really is advancing.
+    await expect(bar.locator('.player-time').first()).not.toHaveText('0:00', { timeout: 5_000 });
+
+    // Next moves through the list that was on screen.
+    await bar.getByRole('button', { name: 'Next track' }).click();
+    await expect(bar.locator('.player-title')).toHaveText(secondTitle);
+    await expect(bar.getByRole('button', { name: 'Pause', exact: true })).toBeVisible({ timeout: 10_000 });
+
+    // Space pauses — even though "next" still has focus from the click.
+    await page.keyboard.press('Space');
+    await expect(bar.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+    await expect(bar.locator('.player-title')).toHaveText(secondTitle);
+
+    // It survives moving to another tab…
+    await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: /Artists/ }).click();
+    await expect(page).toHaveURL(/\/artists/);
+    await expect(bar.locator('.player-title')).toHaveText(secondTitle);
+
+    // …and closing it puts the page back as it was.
+    await bar.getByRole('button', { name: 'Close player' }).click();
+    await expect(page.getByRole('region', { name: 'Player' })).toHaveCount(0);
+  });
+
+  test('a clip that ends hands over to the next track', async ({ page }) => {
+    await stubClips(page, 1.5);
+    await page.goto(`${base}/tracks`);
+    const rows = page.locator('.rank-row');
+    const secondTitle = (await rows.nth(1).locator('.rank-row-title').innerText()).trim();
+    await rows.first().getByRole('button', { name: /^Play / }).click();
+    const bar = page.getByRole('region', { name: 'Player' });
+    await expect(bar.locator('.player-title')).toHaveText(secondTitle, { timeout: 10_000 });
+  });
+
+  test('a track with no clip is skipped, with a word of explanation', async ({ page }) => {
+    await page.goto(`${base}/tracks`);
+    const rows = page.locator('.rank-row');
+    const firstTitle = (await rows.first().locator('.rank-row-title').innerText()).trim();
+    const secondTitle = (await rows.nth(1).locator('.rank-row-title').innerText()).trim();
+    // Only the first clip requested is missing.
+    let asked = 0;
+    await stubClips(page, 20, () => asked++ === 0);
+    await rows.first().getByRole('button', { name: /^Play / }).click();
+    const bar = page.getByRole('region', { name: 'Player' });
+    await expect(bar.locator('.player-title')).toHaveText(secondTitle, { timeout: 10_000 });
+    await expect(bar.getByRole('status')).toContainText(`No preview is available for “${firstTitle}”`);
+  });
+
+  test('artists and albums play the listener’s own favourites from them', async ({ page }) => {
+    await stubClips(page, 20);
+    await page.goto(`${base}/artists`);
+    const row = page.locator('.rank-row').first();
+    const artist = (await row.locator('.rank-row-title').innerText()).trim();
+    await row.getByRole('button', { name: `Play ${artist}` }).click();
+    const bar = page.getByRole('region', { name: 'Player' });
+    await expect(bar.locator('.player-artist')).toContainText(artist, { timeout: 10_000 });
+    await expect(row.locator('.play-cover')).toHaveAttribute('data-active', 'true');
+
+    await page.goto(`${base}/tracks`);
+    const album = page.getByRole('button', { name: /^Play .+ by .+/ }).last();
+    await album.scrollIntoViewIfNeeded();
+    await album.click();
+    await expect(page.getByRole('region', { name: 'Player' }).getByRole('button', { name: 'Pause', exact: true })).toBeVisible({
+      timeout: 10_000,
+    });
+  });
+
+  test('the player fits a phone', async ({ page }) => {
+    await stubClips(page, 20);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${base}/`);
+    await page.locator('.rank-row').first().getByRole('button', { name: /^Play / }).click();
+    const bar = page.getByRole('region', { name: 'Player' });
+    await expect(bar.getByRole('button', { name: 'Pause', exact: true })).toBeVisible({ timeout: 10_000 });
+    const { scroll, client, pad, height } = await page.evaluate(() => ({
+      scroll: document.documentElement.scrollWidth,
+      client: document.documentElement.clientWidth,
+      pad: parseFloat(getComputedStyle(document.body).paddingBottom),
+      height: document.querySelector('.player-bar')!.getBoundingClientRect().height,
+    }));
+    expect(scroll).toBeLessThanOrEqual(client);
+    // The page makes room for the bar, so the footer can scroll clear of it.
+    expect(pad).toBeGreaterThanOrEqual(Math.floor(height));
+  });
+
+  test('the routes behind it: open for previews, closed for Spotify playback', async ({ page }) => {
+    const top = await (await page.request.get(`${base}/api/tracks/top?range=4w&limit=3`)).json();
+    const artists = await (await page.request.get(`${base}/api/artists/top?range=4w&limit=1`)).json();
+
+    // The real lookup. Whether a given track has a clip is Deezer's business;
+    // what must hold is the shape of each answer.
+    const res = await page.request.get(`${base}/api/player/preview?id=${top.tracks[0].id}`);
+    expect([200, 404]).toContain(res.status());
+    if (res.status() === 200) {
+      const clip = await res.json();
+      expect(clip.url).toMatch(/^https:\/\//);
+      expect(['deezer', 'itunes']).toContain(clip.source);
+    } else {
+      expect((await res.json()).error).toBe('no_preview');
+    }
+    expect((await page.request.get(`${base}/api/player/preview?id=${encodeURIComponent('../x y')}`)).status()).toBe(400);
+    expect((await page.request.get(`${base}/api/player/preview?id=0000000000000000000000`)).status()).toBe(404);
+
+    const queue = await page.request.get(`${base}/api/player/queue?artist=${artists.artists[0].id}`);
+    expect(queue.status()).toBe(200);
+    const { tracks } = await queue.json();
+    expect(tracks.length).toBeGreaterThan(0);
+    expect(tracks[0].artist).toContain(artists.artists[0].name);
+    expect((await page.request.get(`${base}/api/player/queue`)).status()).toBe(400);
+
+    // The shared demo account has no Spotify behind it: no token, no playback.
+    expect((await page.request.get(`${base}/api/spotify/player-token`)).status()).toBe(403);
+    const play = await page.request.post(`${base}/api/spotify/player/play`, {
+      data: { deviceId: 'abcdefgh12345678', trackIds: [top.tracks[0].id], index: 0 },
+    });
+    expect(play.status()).toBe(403);
+    const upgrade = await page.request.post(`${base}/api/spotify/connect/start`, { data: { playback: true } });
+    expect(upgrade.status()).toBe(403);
   });
 });

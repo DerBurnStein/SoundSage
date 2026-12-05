@@ -1,19 +1,38 @@
-import { NextResponse } from 'next/server';
+import { type NextRequest, NextResponse } from 'next/server';
 import { randomBytes, createHash } from 'crypto';
 import { requireAuth } from '@/lib/session';
 import { redis } from '@/lib/redis';
+import { db } from '@/lib/db';
+import { BASE_SCOPES, PLAYBACK_SCOPES, hasPlaybackScopes } from '@/lib/playback';
 
-const SCOPES = [
-  'user-read-recently-played',
-  'user-read-currently-playing',
-  'user-top-read',
-  'user-read-email',
-  'user-library-read', // for liked songs / saved tracks
-].join(' ');
-
-export async function POST(): Promise<NextResponse> {
+/**
+ * POST /api/spotify/connect/start
+ * Begins the Spotify authorisation hand-off and returns the URL to send the
+ * browser to.
+ *
+ * Body (optional): { "playback": true } — also ask for the permissions that
+ * full-track playback in the page needs. Those are never requested unless
+ * the listener asks for them; a plain connect stays read-only.
+ */
+export async function POST(req: NextRequest): Promise<NextResponse> {
   const { session, error } = await requireAuth();
   if (error) return error;
+
+  const body = (await req.json().catch(() => null)) as { playback?: unknown } | null;
+  const asksForPlayback = body?.playback === true;
+
+  // Spotify issues a token for exactly the scopes requested this time, so a
+  // listener who already enabled playback has to be asked for it again on
+  // any later reconnect or it would silently switch off.
+  const existing = await db.spotifyAccount.findUnique({
+    where: { userId: session.userId },
+    select: { scopes: true, needsReconnect: true },
+  });
+  const withPlayback = asksForPlayback || hasPlaybackScopes(existing?.scopes);
+  const scopes = (withPlayback ? [...BASE_SCOPES, ...PLAYBACK_SCOPES] : BASE_SCOPES).join(' ');
+  // Adding playback to a healthy connection: the callback can skip the
+  // first-run sync and say "playback enabled" rather than "connected".
+  const upgrade = asksForPlayback && !!existing && !existing.needsReconnect;
 
   // Generate PKCE code verifier (43–128 URL-safe chars)
   const verifier = randomBytes(48).toString('base64url').slice(0, 96);
@@ -30,7 +49,7 @@ export async function POST(): Promise<NextResponse> {
   // and cookies don't cross those host boundaries.
   await redis.set(
     `spotify_pkce:${state}`,
-    JSON.stringify({ verifier, userId: session.userId }),
+    JSON.stringify({ verifier, userId: session.userId, upgrade }),
     'EX',
     600
   );
@@ -39,7 +58,7 @@ export async function POST(): Promise<NextResponse> {
     client_id: process.env.SPOTIFY_CLIENT_ID!,
     response_type: 'code',
     redirect_uri: process.env.SPOTIFY_REDIRECT_URI!,
-    scope: SCOPES,
+    scope: scopes,
     code_challenge_method: 'S256',
     code_challenge: challenge,
     state,

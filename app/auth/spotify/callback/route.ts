@@ -5,6 +5,7 @@ import { exchangeCodeForTokens, spotifyGet, type SpotifyUser } from '@/lib/spoti
 import { db } from '@/lib/db';
 import { bootstrapTopItems } from '@/lib/spotify-bootstrap';
 import { incrementalSync } from '@/lib/sync';
+import { hasPlaybackScopes } from '@/lib/playback';
 import logger from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
@@ -41,7 +42,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     return NextResponse.redirect(home);
   }
 
-  let pkce: { verifier: string; userId: string };
+  let pkce: { verifier: string; userId: string; upgrade?: boolean };
   try {
     pkce = JSON.parse(raw) as typeof pkce;
   } catch {
@@ -127,6 +128,15 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
 
   logger.info({ userId: pkce.userId, spotifyUserId: spotifyUser.id }, 'Spotify connected');
 
+  const appBase = process.env.NEXTAUTH_URL ?? 'http://localhost:3000';
+
+  // Someone adding in-page playback to a connection that was already
+  // working: their plays are already syncing, so there is nothing to set up.
+  if (pkce.upgrade) {
+    const result = hasPlaybackScopes(tokens.scope) ? 'playback_enabled' : 'connected';
+    return NextResponse.redirect(new URL(`/?spotify=${result}`, appBase));
+  }
+
   // First-run setup, done before the redirect so the dashboard the user
   // lands on already has something in it:
   //   • the first sync (their last ~50 plays), and
@@ -151,6 +161,5 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   // Redirect back to the app origin (NEXTAUTH_URL = localhost in dev, real domain in prod).
   // We can't redirect to req.url's origin here because Spotify sent us to 127.0.0.1
   // but the user's session lives on localhost (or the production domain).
-  const appBase = process.env.NEXTAUTH_URL ?? 'http://localhost:3000';
   return NextResponse.redirect(new URL('/?spotify=connected', appBase));
 }

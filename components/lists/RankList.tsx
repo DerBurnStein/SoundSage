@@ -4,11 +4,24 @@
 
 import Link from 'next/link';
 import {
-  Caps, Mono, Display, Artwork, SpotifyLink,
+  Caps, Mono, Display, SpotifyLink,
   pad2, fmtMs, cleanTrackName, cleanAlbumName,
 } from '../primitives';
+import { PlayCover, TrackQueue } from '../player/PlayCover';
+import type { PlayerTrack } from '@/lib/playback';
 import type { TopTrack, TopArtist } from '../../types';
 import type { TopAlbum } from '@/lib/page-data';
+
+/** A charted track as the player wants it. */
+function toPlayerTrack(it: TopTrack): PlayerTrack {
+  return {
+    id: it.id,
+    name: cleanTrackName(it.name),
+    artist: it.artists.length > 0 ? it.artists.map((a) => a.name).join(', ') : 'Unknown artist',
+    album: it.album.name || null,
+    imageUrl: it.album.imageUrl,
+  };
+}
 
 // ─────────────────────────────────────────────────────
 // Track list
@@ -37,6 +50,8 @@ export function TrackRankList({ title, kicker, items, seeAllHref, dateLabel, tim
   const max = Math.max(...items.map(i => i.plays), 1);
   return (
     <RankListShell title={title} kicker={kicker} seeAllHref={seeAllHref}>
+     {/* Pressing play on a row starts it and queues the rest of the chart. */}
+     <TrackQueue tracks={items.map(toPlayerTrack)}>
       {items.map((it, i) => (
         // Key by rank index, not track id. The row represents "rank N" — its
         // bar should settle to whatever proportion currently belongs at that
@@ -47,7 +62,7 @@ export function TrackRankList({ title, kicker, items, seeAllHref, dateLabel, tim
           rank={i}
           plays={it.plays}
           max={max}
-          art={<Artwork src={it.album.imageUrl} size={48} fallback="曲" />}
+          art={<PlayCover index={i} src={it.album.imageUrl} size={48} fallback="曲" />}
           detail={
             dateLabel
               ? `${dateLabel} ${shortDate(it.lastPlayedAt, timeZone)}`
@@ -75,6 +90,7 @@ export function TrackRankList({ title, kicker, items, seeAllHref, dateLabel, tim
           </div>
         </RankRow>
       ))}
+     </TrackQueue>
     </RankListShell>
   );
 }
@@ -109,7 +125,16 @@ export function ArtistRankList({ title, kicker, items, seeAllHref }: ArtistListP
             rank={i}
             plays={it.plays}
             max={max}
-            art={<Artwork src={it.imageUrl} size={48} round fallback={it.name.charAt(0).toUpperCase() || '師'} />}
+            art={
+              // Plays the listener's own most-played tracks by this artist.
+              <PlayCover
+                collection={{ kind: 'artist', id: it.id, name: it.name }}
+                src={it.imageUrl}
+                size={48}
+                round
+                fallback={it.name.charAt(0).toUpperCase() || '師'}
+              />
+            }
             detail={`${it.uniqueTracks.toLocaleString()} ${it.uniqueTracks === 1 ? 'track' : 'tracks'}`}
           >
             <div className="rank-row-title">
@@ -149,7 +174,14 @@ export function AlbumRankList({ title, kicker, items }: AlbumListProps) {
           rank={i}
           plays={it.plays}
           max={max}
-          art={<Artwork src={it.imageUrl} size={48} fallback="盤" />}
+          art={
+            <PlayCover
+              collection={{ kind: 'album', id: it.id, name: `${cleanAlbumName(it.name)} by ${it.artist}` }}
+              src={it.imageUrl}
+              size={48}
+              fallback="盤"
+            />
+          }
           detail={it.totalMs > 0 ? fmtMs(it.totalMs) : undefined}
         >
           <div className="rank-row-title">

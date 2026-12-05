@@ -25,7 +25,7 @@ const SECTIONS: { kanji: string; title: string; body: string }[] = [
   {
     kanji: '三',
     title: 'Charts that are yours',
-    body: 'Most-played tracks and artists over a week, a month, a year, or since you began.',
+    body: 'Most-played tracks, artists and albums over a week, a month, a year, or since you began. Press play on any of them to hear it again.',
   },
   {
     kanji: '四',

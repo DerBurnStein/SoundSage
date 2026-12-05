@@ -20,6 +20,8 @@ import { Footer } from '@/components/Footer';
 import { ConnectNotice } from '@/components/ConnectNotice';
 import { TimezoneSync } from '@/components/TimezoneSync';
 import { EnrichmentRunner } from '@/components/EnrichmentRunner';
+import { PlayerProvider } from '@/components/player/PlayerProvider';
+import { PlayerBar } from '@/components/player/PlayerBar';
 import { auth } from '@/lib/auth';
 import { resolveUserTimezone } from '@/lib/timezone';
 import { almanacEdition } from '@/lib/almanac';
@@ -140,6 +142,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         </a>
         <Providers session={session}>
           <ThemeProvider>
+           {/* The player wraps the whole page so it keeps playing across tabs. */}
+           <PlayerProvider>
             {isDemo && <DemoBanner />}
             <Masthead today={today} edition={almanacEdition(now, tz)} localizeDate={!session} />
             <Suspense fallback={null}>
@@ -149,6 +153,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             <Footer />
             <TimezoneSync />
             <EnrichmentRunner />
+            <PlayerBar />
+           </PlayerProvider>
           </ThemeProvider>
         </Providers>
       </body>
