@@ -19,9 +19,9 @@ import { useCallback, useSyncExternalStore } from 'react';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { CsvTableReader, JsonArrayReader, feedText } from '@/lib/imports/readers';
 import { AppleMusicHistory } from '@/lib/imports/apple-music';
-import { YouTubeMusicHistory, looksLikeTakeoutHtml } from '@/lib/imports/youtube-music';
 import {
   IMPORT_BATCH_SIZE,
+  isOffered,
   type ImportService,
   type ImportSummary,
   type ImportedPlay,
@@ -76,6 +76,9 @@ interface Reading {
 type Tick = (bytes: number, found: number) => void;
 
 async function readYouTubeMusic(files: File[], tick: Tick): Promise<Reading> {
+  // Fetched only when used: this import is switched off for now (see
+  // OFFERED_IMPORTS), so nobody's browser should be sent its reader.
+  const { YouTubeMusicHistory, looksLikeTakeoutHtml } = await import('@/lib/imports/youtube-music');
   const history = new YouTubeMusicHistory();
   let before = 0;
   for (const file of files) {
@@ -220,7 +223,7 @@ async function send(service: ImportService, plays: ImportedPlay[]): Promise<numb
 }
 
 async function run(service: ImportService, files: File[], queryClient: QueryClient): Promise<void> {
-  if (files.length === 0 || isBusy(service)) return;
+  if (files.length === 0 || isBusy(service) || !isOffered(service)) return;
   cancelled.delete(service);
   const totalBytes = files.reduce((n, f) => n + f.size, 0) || 1;
   write(service, { ...IDLE, phase: 'reading' });

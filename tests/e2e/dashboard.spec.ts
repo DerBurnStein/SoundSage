@@ -52,6 +52,14 @@ async function stubClips(page: Page, seconds: number, missing: (id: string) => b
   });
 }
 
+// The player bar also follows whatever the listener's Spotify is playing on
+// another device — which, for the demo listener, depends on the time of day.
+// This stands in for that answer so a suite decides it: nothing at all by
+// default, which leaves the bar to the page's own player.
+async function stubElsewhere(page: Page, answer: () => unknown = () => ({ playing: false })) {
+  await page.route('**/api/spotify/currently-playing', (route) => route.fulfill({ json: answer() }));
+}
+
 test.describe('signed out', () => {
   test('landing page explains itself and offers both ways in', async ({ page }) => {
     await page.goto(`${base}/`);
@@ -82,6 +90,8 @@ test.describe('signed out', () => {
       '/api/listen/playlists',
       '/api/listen/playlists/liked',
       '/api/listen/recommendations?part=history',
+      '/api/listen/programme',
+      '/api/spotify/currently-playing',
       '/api/listen/album?id=6dVIqQ8qmQ5GBnJ9shOYGE',
       '/api/player/lyrics?id=4u7EnebtmKWzUH433cf5Qv',
       '/api/player/info?id=4u7EnebtmKWzUH433cf5Qv',
@@ -274,6 +284,7 @@ test.describe('demo dashboard', () => {
 test.describe('player (demo)', () => {
   test.beforeEach(async ({ page }) => {
     await enterDemo(page);
+    await stubElsewhere(page);
   });
 
   test('pressing play on a track opens the player and plays it', async ({ page }) => {
@@ -469,6 +480,7 @@ test.describe('listen (demo)', () => {
     await enterDemo(page);
     await stubOutside(page);
     await stubClips(page, 20);
+    await stubElsewhere(page);
   });
 
   test('home is the Listen page: greeting, recent plays, playlists, suggestions', async ({ page }) => {
@@ -499,6 +511,59 @@ test.describe('listen (demo)', () => {
     await expect(page.getByRole('region', { name: 'Back in rotation?' })).toBeVisible({ timeout: 15_000 });
     await expect(page.getByRole('region', { name: 'Records you haven’t played' }).getByText('A Stubbed Album')).toBeVisible();
     await expect(page.getByRole('region', { name: 'On repeat' })).toBeVisible();
+  });
+
+  test('the Sage’s programme: sets with a word on each, played in order', async ({ page }) => {
+    test.setTimeout(60_000);
+    await page.setViewportSize(WIDE);
+    await page.goto(`${base}/`);
+    const programme = page.getByRole('region', { name: 'The Sage’s programme' });
+    await expect(programme.getByRole('heading', { level: 2 })).toHaveText(/(morning|afternoon|evening|night), in \w+ sets$/, {
+      timeout: 15_000,
+    });
+    const sets = programme.locator('.programme-set');
+    const count = await sets.count();
+    expect(count).toBeGreaterThanOrEqual(2);
+    expect(count).toBeLessThanOrEqual(6);
+    for (let i = 0; i < count; i++) {
+      // Every set says why it is there, and has enough songs to be a set.
+      expect((await sets.nth(i).locator('.programme-set-note').innerText()).length).toBeGreaterThan(30);
+      expect(await sets.nth(i).locator('.programme-track').count()).toBeGreaterThanOrEqual(3);
+    }
+    // Nothing is in the programme twice.
+    const songs = await programme.locator('.programme-track').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')));
+    expect(new Set(songs).size).toBe(songs.length);
+
+    // Starting it plays the first song of the first set, and the panel introduces the set.
+    const firstSong = (await sets.first().locator('.programme-track-title').first().innerText()).trim();
+    await programme.getByRole('button', { name: 'Start the programme' }).click();
+    const bar = page.getByRole('region', { name: 'Player' });
+    await expect(bar.getByRole('button', { name: 'Pause', exact: true })).toBeVisible({ timeout: 10_000 });
+    await expect(bar.locator('.player-title')).toHaveText(firstSong);
+    await expect(sets.first()).toHaveAttribute('data-active', 'true');
+    await expect(programme.getByRole('button', { name: 'Pause the programme' })).toBeVisible();
+    const panel = page.getByRole('complementary', { name: 'Now playing' });
+    await expect(panel.locator('.np-head')).toContainText('from The Sage’s programme');
+    const sage = panel.getByRole('region', { name: 'From the Sage' });
+    await expect(sage).toContainText(`Set 1 of ${count}`);
+    await expect(sage).toContainText((await sets.first().locator('.programme-set-note').innerText()).trim());
+
+    // Any set can be started on its own; the panel moves with it.
+    const second = sets.nth(1);
+    const secondSong = (await second.locator('.programme-track-title').first().innerText()).trim();
+    await second.getByRole('button', { name: /^Play set 2: / }).click();
+    await expect(bar.locator('.player-title')).toHaveText(secondSong);
+    await expect(sage).toContainText(`Set 2 of ${count}`);
+    await expect(second).toHaveAttribute('data-active', 'true');
+    await expect(sets.first()).not.toHaveAttribute('data-active', 'true');
+
+    // Another programme is a different one, and the music carries on.
+    const before = await programme.locator('.programme-sets').innerText();
+    await programme.getByRole('button', { name: 'Another programme' }).click();
+    await expect(programme.locator('.programme-sets')).not.toHaveText(before, { timeout: 15_000 });
+    await expect(bar.locator('.player-title')).toHaveText(secondSong);
+    await expect(programme.locator('.programme-set[data-active="true"]')).toHaveCount(0);
+    await expect(programme.getByRole('button', { name: 'Start the programme' })).toBeVisible();
   });
 
   test('a card plays its shelf, and the panel opens beside the page', async ({ page }) => {
@@ -710,6 +775,33 @@ test.describe('listen (demo)', () => {
     expect((await get('/api/listen/recommendations?part=everything')).status()).toBe(400);
     expect((await get('/api/listen/album?id=nope')).status()).toBe(400);
 
+    // The programme: a few sets, each introduced, with no song in it twice;
+    // the same edition is the same programme, the next one is not.
+    const drawn = await get('/api/listen/programme');
+    expect(drawn.status()).toBe(200);
+    const { programme } = await drawn.json();
+    expect(programme.edition).toBe(0);
+    expect(programme.sets.length).toBeGreaterThanOrEqual(2);
+    expect(programme.sets.length).toBeLessThanOrEqual(6);
+    const dealt: string[] = [];
+    for (const set of programme.sets) {
+      expect(set.title).toBeTruthy();
+      expect(set.note.length).toBeGreaterThan(30);
+      expect(set.tracks.length).toBeGreaterThanOrEqual(3);
+      expect(set.tracks.length).toBeLessThanOrEqual(5);
+      for (const track of set.tracks) {
+        expect(track).toMatchObject({ id: expect.any(String), name: expect.any(String), artist: expect.any(String) });
+        dealt.push(track.id);
+      }
+    }
+    expect(new Set(dealt).size).toBe(dealt.length);
+    expect((await (await get('/api/listen/programme?edition=0')).json()).programme).toEqual(programme);
+    const next = (await (await get('/api/listen/programme?edition=1')).json()).programme;
+    expect(next.edition).toBe(1);
+    expect(next.sets.flatMap((s: { tracks: { id: string }[] }) => s.tracks.map((t) => t.id))).not.toEqual(dealt);
+    expect((await get('/api/listen/programme?edition=99')).status()).toBe(400);
+    expect((await get('/api/listen/programme?edition=two')).status()).toBe(400);
+
     // The panel's lookups. What the outside catalogues hold is their
     // business; what must hold is the shape of each answer.
     const top = await (await get('/api/tracks/top?range=4w&limit=1')).json();
@@ -735,6 +827,157 @@ test.describe('listen (demo)', () => {
   });
 });
 
+// Music playing somewhere else. When the listener's Spotify is playing on
+// another device, the bar follows it: same track, same position, and a label
+// saying where. What "Spotify" reports is stood in for here (the demo's real
+// answer depends on the hour), in the shape the route gives for the demo — a
+// device the visitor can watch but not control. Pausing, skipping and seeking
+// another device need a real Spotify account, so they aren't covered here;
+// the rules for which player shows are unit-tested (now-playing.test.ts).
+test.describe('another device (demo)', () => {
+  const WIDE = { width: 1440, height: 900 };
+
+  interface Chart {
+    tracks: { id: string; name: string; artists: { id: string; name: string }[]; album: { name: string; imageUrl: string | null } }[];
+  }
+
+  /** What Spotify is "playing", which a test changes as it goes. Null: nothing at all. */
+  async function spotifyPlays(page: Page) {
+    const chart = (await (await page.request.get(`${base}/api/tracks/top?range=4w&limit=2`)).json()) as Chart;
+    const state = { index: 0, playing: true, gone: false, startedAt: Date.now() };
+    await stubElsewhere(page, () => {
+      if (state.gone) return { playing: false };
+      const t = chart.tracks[state.index]!;
+      return {
+        playing: state.playing,
+        ...(state.playing ? {} : { paused: true }),
+        track: { id: t.id, name: t.name, artists: t.artists, album: t.album, durationMs: 240_000 },
+        progressMs: state.playing ? 61_000 + (Date.now() - state.startedAt) : 75_000,
+        device: { id: null, name: 'Kitchen speaker', type: 'Speaker' },
+        context: null,
+      };
+    });
+    return state;
+  }
+
+  test.beforeEach(async ({ page }) => {
+    await enterDemo(page);
+    await stubClips(page, 20);
+  });
+
+  test('the bar follows what is playing elsewhere, and says where', async ({ page }) => {
+    // Each change on the other device shows up at the next look, seconds later.
+    test.setTimeout(75_000);
+    const spotify = await spotifyPlays(page);
+    await page.goto(`${base}/tracks`);
+    const rows = page.locator('.rank-row');
+    const firstTitle = (await rows.first().locator('.rank-row-title').innerText()).trim();
+    const secondTitle = (await rows.nth(1).locator('.rank-row-title').innerText()).trim();
+
+    // Nothing was pressed: the bar is up because music is playing somewhere.
+    const bar = page.getByRole('region', { name: 'Player' });
+    await expect(bar).toHaveAttribute('data-where', 'elsewhere', { timeout: 10_000 });
+    await expect(bar.locator('.player-title')).toHaveText(firstTitle);
+    await expect(bar.locator('.player-mode')).toContainText(/playing on kitchen speaker/i);
+    await expect(bar.locator('.player-mode')).toContainText('outside SoundSage');
+    // The masthead's card and the bar say the same thing.
+    await expect(page.locator('.masthead-now-playing')).toContainText(/playing on kitchen speaker/i);
+    await expect(page.locator('.masthead-now-playing')).toContainText(firstTitle);
+
+    // It keeps time with the other device, between answers too.
+    const clock = bar.locator('.player-time').first();
+    await expect(clock).toHaveText(/^1:[0-2][0-9]$/);
+    const seen = await clock.innerText();
+    await expect(clock).not.toHaveText(seen, { timeout: 5_000 });
+
+    // The demo can't steer someone's speaker: no transport, a scrubber that
+    // only reports, and one thing to press. The row isn't marked as playing
+    // here, because it isn't.
+    await expect(bar.getByRole('button', { name: 'Play here' })).toBeVisible();
+    await expect(bar.getByRole('button', { name: 'Pause', exact: true })).toHaveCount(0);
+    await expect(bar.getByRole('button', { name: 'Next track' })).toHaveCount(0);
+    await expect(bar.getByRole('slider', { name: 'Position in track' })).toBeDisabled();
+    await expect(bar.getByRole('slider', { name: 'Volume' })).toHaveCount(0);
+    await expect(rows.first().getByRole('button', { name: /^Play / })).toBeVisible();
+
+    // The other device moves on; so does the bar.
+    spotify.index = 1;
+    spotify.startedAt = Date.now();
+    await expect(bar.locator('.player-title')).toHaveText(secondTitle, { timeout: 12_000 });
+
+    // Paused there: still shown, as paused, with the clock stopped — and the
+    // masthead, which is about what can be heard, goes quiet.
+    spotify.playing = false;
+    await expect(bar.locator('.player-mode')).toContainText(/paused on kitchen speaker/i, { timeout: 12_000 });
+    await expect(clock).toHaveText('1:15');
+    await expect(page.locator('.masthead-now-playing')).toContainText('Nothing currently playing');
+
+    // Nothing on anywhere: the bar goes away.
+    spotify.gone = true;
+    await expect(page.getByRole('region', { name: 'Player' })).toHaveCount(0, { timeout: 12_000 });
+  });
+
+  test('“Play here” brings it to the page; closing puts the bar away until asked for', async ({ page }) => {
+    test.setTimeout(60_000);
+    await spotifyPlays(page);
+    await page.setViewportSize(WIDE);
+    await page.goto(`${base}/tracks`);
+    const bar = page.getByRole('region', { name: 'Player' });
+    await expect(bar).toHaveAttribute('data-where', 'elsewhere', { timeout: 10_000 });
+    const title = (await bar.locator('.player-title').innerText()).trim();
+
+    // The masthead's card opens the panel, which is about the same track.
+    const panel = page.getByRole('complementary', { name: 'Now playing' });
+    await expect(panel).toHaveCount(0);
+    await page.locator('.masthead-np-card').click();
+    await expect(panel).toBeVisible();
+    await expect(panel.locator('.np-title')).toHaveText(title);
+    await expect(panel.locator('.np-mode')).toContainText(/playing on kitchen speaker · outside soundsage/i);
+    await expect(panel.getByRole('button', { name: 'Play it here' })).toBeVisible();
+    // The queue on someone's speaker isn't this page's to list.
+    await expect(panel.getByRole('region', { name: 'Next up' })).toHaveCount(0);
+    await expect(panel.getByRole('region', { name: 'In your almanac' })).toBeVisible();
+
+    // Play here: the same track, now in the page.
+    await bar.getByRole('button', { name: 'Play here' }).click();
+    await expect(bar.getByRole('button', { name: 'Pause', exact: true })).toBeVisible({ timeout: 10_000 });
+    await expect(bar).toHaveAttribute('data-where', 'here');
+    await expect(bar.locator('.player-title')).toHaveText(title);
+    await expect(bar.locator('.player-mode')).toContainText(/playing here/i);
+    await expect(bar.locator('.player-mode')).toContainText(/30-second preview/i);
+    await expect(page.locator('.masthead-now-playing')).toContainText('Previewing here');
+    await expect(panel.locator('.np-mode')).toContainText(/playing here/i);
+
+    // Closing the player puts it away — it doesn't spring back to show the speaker.
+    await bar.getByRole('button', { name: 'Close player' }).click();
+    await expect(page.getByRole('region', { name: 'Player' })).toHaveCount(0);
+    await page.waitForTimeout(6_000);
+    await expect(page.getByRole('region', { name: 'Player' })).toHaveCount(0);
+    // The masthead still says what is on, and brings the bar back when pressed.
+    await expect(page.locator('.masthead-now-playing')).toContainText(/playing on kitchen speaker/i);
+    await page.locator('.masthead-np-card').click();
+    await expect(page.getByRole('region', { name: 'Player' })).toHaveAttribute('data-where', 'elsewhere');
+  });
+
+  test('the routes behind it: what is playing is readable, the controls are not the demo’s', async ({ page, request }) => {
+    // The real route. Whether the demo listener has something on depends on
+    // the hour; what must hold is the shape of the answer.
+    const feed = await (await page.request.get(`${base}/api/spotify/currently-playing`)).json();
+    expect(typeof feed.playing).toBe('boolean');
+    if (feed.playing) {
+      expect(feed.track).toMatchObject({ id: expect.any(String), name: expect.any(String), durationMs: expect.any(Number) });
+      expect(feed.progressMs).toBeGreaterThanOrEqual(0);
+      expect(feed.device).toMatchObject({ name: 'Living-room speaker', type: 'Speaker' });
+    }
+
+    // Steering playback is for a listener's own Spotify account.
+    for (const data of [{ action: 'pause' }, { action: 'seek', positionMs: 1000 }, { action: 'transfer', deviceId: 'abcdefgh12345678' }]) {
+      expect((await page.request.post(`${base}/api/spotify/player/control`, { data })).status()).toBe(403);
+      expect((await request.post(`${base}/api/spotify/player/control`, { data })).status()).toBe(401);
+    }
+  });
+});
+
 // Other services. Importing needs an account of one's own, so what the demo
 // can show is the page itself and that the doors are shut where they should
 // be; the importers' reading and matching are covered by the unit tests.
@@ -743,20 +986,22 @@ test.describe('sources (demo)', () => {
     await enterDemo(page);
   });
 
-  test('the Sources page lists each service and how to bring its history in', async ({ page }) => {
+  test('the Sources page lists Spotify and Apple Music, and how to bring history in', async ({ page }) => {
     await page.goto(`${base}/sources`);
     await expect(page.getByRole('heading', { name: 'Where your listening comes from' })).toBeVisible();
 
     const spotify = page.getByRole('region', { name: 'Spotify' });
     await expect(spotify).toContainText(/generated for the demo/i);
 
-    for (const name of ['Apple Music', 'YouTube Music']) {
-      const card = page.getByRole('region', { name });
-      await expect(card.getByRole('heading', { name })).toBeVisible();
-      // The demo is everyone's; nobody imports into it.
-      await expect(card).toContainText('Sign in with an account of your own');
-      await expect(card.locator('input[type=file]')).toHaveCount(0);
-    }
+    const card = page.getByRole('region', { name: 'Apple Music' });
+    await expect(card.getByRole('heading', { name: 'Apple Music' })).toBeVisible();
+    // The demo is everyone's; nobody imports into it.
+    await expect(card).toContainText('Sign in with an account of your own');
+    await expect(card.locator('input[type=file]')).toHaveCount(0);
+
+    // YouTube Music's import is switched off (TODO.md), so the page doesn't mention it.
+    await expect(page.getByRole('region', { name: 'YouTube Music' })).toHaveCount(0);
+    await expect(page.locator('main')).not.toContainText('YouTube');
 
     // It is reachable from the footer on any page.
     await page.goto(`${base}/tracks`);

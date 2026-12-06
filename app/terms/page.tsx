@@ -36,14 +36,17 @@ export default function TermsPage() {
           modify your library or playlists. Lyrics and credits shown
           beside a track come from public community databases (LRCLIB and
           MusicBrainz) and may be incomplete or wrong. History you import
-          from Apple Music or YouTube Music is matched to a catalogue by
-          title and artist, and a match is occasionally the wrong version
-          of a song, or missing. Pressing play on a
-          track
-          plays a 30-second preview from Deezer or Apple; if you choose
+          from Apple Music is matched to a catalogue by title and artist,
+          and a match is occasionally the wrong version of a song, or
+          missing. Pressing play on a track plays a 30-second preview
+          from Deezer or Apple; if you choose
           to turn on full-track playback (Spotify Premium only), it can
-          also start and control playback on your Spotify account — only
-          in this page, and only when you press play here.
+          also start and control playback on your Spotify account: in
+          this page, and — through the player&apos;s own buttons — on
+          whichever of your devices is playing. It does so only when you
+          press something here. The page also shows what your Spotify
+          account is playing on other devices; without full-track
+          playback turned on, it can see that but not control it.
         </p>
       </Section>
 

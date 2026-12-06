@@ -1,15 +1,28 @@
 // SoundSage — history imports from other services: shared shapes
 //
-// Apple Music and YouTube Music both let a listener download their own
-// listening history as a file. Those files are read in the listener's
-// browser (lib/imports/*, components/sources) and only the plays themselves
-// are sent to the server, in batches of this shape. Nothing here touches the
-// database or the network, so it is safe to import anywhere.
+// Apple Music lets a listener download their own listening history as a
+// file (so does YouTube Music, whose import is switched off for now — see
+// OFFERED_IMPORTS). Those files are read in the listener's browser
+// (lib/imports/*, components/sources) and only the plays themselves are sent
+// to the server, in batches of this shape. Nothing here touches the database
+// or the network, so it is safe to import anywhere.
 
-/** A service whose history can be imported from a file. */
+/** A service whose history the importer knows how to read. */
 export type ImportService = 'apple_music' | 'youtube_music';
 
 export const IMPORT_SERVICES: readonly ImportService[] = ['apple_music', 'youtube_music'];
+
+/**
+ * The services an import is currently offered for. SoundSage supports
+ * Spotify and Apple Music; YouTube Music is built and tested but switched
+ * off, and listed in TODO.md. Its reader, its `yt:` aliases and its source
+ * label all stay, so that history imported while it was offered keeps
+ * working (it is still labelled, matched and removable) and so that turning
+ * it back on is this one line.
+ */
+export const OFFERED_IMPORTS: readonly ImportService[] = ['apple_music'];
+
+export const isOffered = (service: ImportService): boolean => OFFERED_IMPORTS.includes(service);
 
 /** One play, as an export file describes it. */
 export interface ImportedPlay {

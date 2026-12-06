@@ -9,13 +9,23 @@ import logger from './logger';
  * Throws SpotifyAuthError if the refresh token has been revoked.
  */
 export async function ensureFreshToken(userId: string): Promise<string> {
+  return (await ensureFreshAccess(userId)).accessToken;
+}
+
+/**
+ * The same, along with the permissions the token carries — for callers that
+ * ask Spotify different things depending on what the listener has allowed,
+ * and would otherwise have to read the account a second time to find out.
+ */
+export async function ensureFreshAccess(userId: string): Promise<{ accessToken: string; scopes: string }> {
   const account = await db.spotifyAccount.findUnique({ where: { userId } });
   if (!account) throw new SpotifyAuthError(`No Spotify account linked for user ${userId}`);
   if (account.needsReconnect) throw new SpotifyAuthError('Spotify account needs reconnection');
+  const scopes = account.scopes ?? '';
 
   // Token still valid — return it
   if (account.expiresAt > new Date(Date.now() + 5 * 60_000)) {
-    return decrypt(account.accessToken);
+    return { accessToken: decrypt(account.accessToken), scopes };
   }
 
   // Refresh
@@ -70,5 +80,6 @@ export async function ensureFreshToken(userId: string): Promise<string> {
   });
 
   logger.info({ userId }, 'Spotify token refreshed successfully');
-  return data.access_token;
+  // A refresh keeps the permissions the listener originally approved.
+  return { accessToken: data.access_token, scopes };
 }

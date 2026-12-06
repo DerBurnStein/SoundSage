@@ -442,7 +442,7 @@ export function SettingsButton() {
                             : player.blocked === 'unsupported'
                               ? 'This browser can’t run Spotify’s player, so you’re hearing 30-second previews.'
                               : player.engine === 'spotify'
-                                ? 'Press play on any track to hear it in full. This page appears in your Spotify devices as “SoundSage”.'
+                                ? 'Press play on any track to hear it in full. This page appears in your Spotify devices as “SoundSage”, and the player bar can pause, skip or bring over what your other devices are playing.'
                                 : 'Playing 30-second previews. They aren’t counted as plays.'}
                         </Hint>
                       </>
@@ -531,7 +531,7 @@ export function SettingsButton() {
                       textDecoration: 'none',
                     }}
                   >
-                    Sources: Apple Music, YouTube Music…
+                    Sources: Spotify, Apple Music
                   </a>
 
                   {/* A plain link: the browser handles the download and the

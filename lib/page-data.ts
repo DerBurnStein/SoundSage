@@ -10,7 +10,7 @@
 
 import { db } from './db';
 import { cached } from './cache';
-import { hasPlaybackScopes, hasPlaylistScopes } from './playback';
+import { hasDeviceScope, hasPlaybackScopes, hasPlaylistScopes } from './playback';
 import { serviceOfSource } from './imports/types';
 import type { ParsedRange } from './range';
 import { trackMood, quadrantOf, type MoodQuadrantId } from './mood';
@@ -61,6 +61,8 @@ export interface SpotifyConnectionStatus {
   playback?: boolean;
   /** False for connections made before playlists were asked for. */
   playlists?: boolean;
+  /** True when Spotify may be asked which device is playing (see PLAYBACK_SCOPES). */
+  devices?: boolean;
 }
 
 export async function getSpotifyConnection(userId: string): Promise<SpotifyConnectionStatus> {
@@ -88,6 +90,7 @@ export async function getSpotifyConnection(userId: string): Promise<SpotifyConne
     scopes: account.scopes,
     playback: hasPlaybackScopes(account.scopes),
     playlists: hasPlaylistScopes(account.scopes),
+    devices: hasDeviceScope(account.scopes),
   };
 }
 

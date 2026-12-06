@@ -1,9 +1,12 @@
 // SoundSage — Sources
 // Where a listener's plays come from, and how to bring more in. Spotify is
-// recorded as it happens; Apple Music and YouTube Music are imported from the
-// history files those services let anyone download about themselves. The
-// files are read here, in the browser (see useImporter) — for YouTube that
-// file is someone's entire watch history, and only the music in it is sent.
+// recorded as it happens; Apple Music is imported from the history file
+// Apple lets anyone download about themselves. The files are read here, in
+// the browser (see useImporter), and only the plays in them are sent.
+//
+// YouTube Music's import is built but switched off (OFFERED_IMPORTS in
+// lib/imports/types.ts): its card isn't shown, though anything imported
+// while it was on is still listed and can be removed.
 
 'use client';
 
@@ -12,7 +15,15 @@ import { useSession } from 'next-auth/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { Caps, Mono } from '../primitives';
-import { SERVICE_NAME, type ImportService, type ImportSummary } from '@/lib/imports/types';
+import {
+  IMPORT_SERVICES,
+  IMPORT_SOURCE,
+  OFFERED_IMPORTS,
+  SERVICE_NAME,
+  isOffered,
+  type ImportService,
+  type ImportSummary,
+} from '@/lib/imports/types';
 import type { SourcesSummary, SourceCount } from '@/lib/import-plays';
 import { useImporter, type ImportState } from './useImporter';
 
@@ -73,64 +84,23 @@ export function SourcesManager() {
 
       <SpotifyCard conn={conn} by={by} isDemo={isDemo} />
 
-      <ImportCard
-        service="apple_music"
-        count={by.apple_music_export}
-        isDemo={isDemo}
-        accept=".csv,text/csv"
-        multiple
-        blurb="Everything you have played on Apple Music, from the copy of your data Apple will send you. Times are exact, to the second."
-        fileHint="Apple Music Play Activity.csv — and Play History Daily Tracks.csv too, if it is there"
-        privacy="The files are read on this device. Only the plays in them are sent to SoundSage."
-        steps={[
-          <>
-            Go to <a href="https://privacy.apple.com" target="_blank" rel="noopener noreferrer">privacy.apple.com</a>,
-            sign in, and choose <strong>Request a copy of your data</strong>.
-          </>,
-          <>
-            Tick <strong>Apple Media Services information</strong> and submit. Apple emails you when the download is
-            ready, usually within a few days.
-          </>,
-          <>
-            Download it and unzip it. There are zip files inside the zip file — keep unzipping until you reach a
-            folder called <strong>Apple Music Activity</strong>.
-          </>,
-          <>
-            Choose <strong>Apple Music Play Activity.csv</strong> below. If{' '}
-            <strong>Apple Music - Play History Daily Tracks.csv</strong> is in the folder too, choose both at once: it
-            supplies the artist names that the first file leaves out.
-          </>,
-        ]}
-      />
+      {OFFERED_IMPORTS.map((service) => (
+        <ImportCard
+          key={service}
+          service={service}
+          count={by[IMPORT_SOURCE[service]]}
+          isDemo={isDemo}
+          {...IMPORT_CARDS[service]}
+        />
+      ))}
 
-      <ImportCard
-        service="youtube_music"
-        count={by.youtube_music_takeout}
-        isDemo={isDemo}
-        accept=".json,application/json"
-        blurb="Everything you have played in YouTube Music, from Google Takeout. YouTube offers no other way to read listening history."
-        fileHint="watch-history.json"
-        privacy="That file lists every YouTube video you have ever watched. It is read on this device, and only the music in it is sent — the rest never leaves your browser."
-        steps={[
-          <>
-            Go to <a href="https://takeout.google.com" target="_blank" rel="noopener noreferrer">takeout.google.com</a>.
-            Click <strong>Deselect all</strong>, then tick <strong>YouTube and YouTube Music</strong>.
-          </>,
-          <>
-            Click <strong>All YouTube data included</strong> and keep only <strong>history</strong>.
-          </>,
-          <>
-            Click <strong>Multiple formats</strong> and change History from HTML to <strong>JSON</strong>. (HTML is
-            the default, and can’t be imported.)
-          </>,
-          <>
-            Create the export. When Google emails you, download it, unzip it, and choose{' '}
-            <strong>watch-history.json</strong> below — it is in the folder{' '}
-            <em>YouTube and YouTube Music / history</em>.
-          </>,
-        ]}
-        footnote="Takeout records when something was played but not for how long, so every play it lists is counted."
-      />
+      {/* History brought in from a service whose import has since been
+          switched off is still here, and can still be taken back. */}
+      {IMPORT_SERVICES.filter((service) => !isOffered(service) && (by[IMPORT_SOURCE[service]]?.plays ?? 0) > 0).map(
+        (service) => (
+          <RetiredCard key={service} service={service} count={by[IMPORT_SOURCE[service]]!} isDemo={isDemo} />
+        )
+      )}
 
       {summary && summary.unmatched > 0 && (
         <p className="sources-note">
@@ -232,10 +202,8 @@ function Tally({ lines }: { lines: (string | null)[] }) {
 
 // ─── A service imported from a file ─────────────────────────────────────────
 
-interface ImportCardProps {
-  service: ImportService;
-  count: SourceCount | undefined;
-  isDemo: boolean;
+/** What a card says about its service: the words, and which files it takes. */
+interface ImportCardCopy {
   accept: string;
   multiple?: boolean;
   blurb: string;
@@ -243,6 +211,93 @@ interface ImportCardProps {
   privacy: string;
   steps: React.ReactNode[];
   footnote?: string;
+}
+
+interface ImportCardProps extends ImportCardCopy {
+  service: ImportService;
+  count: SourceCount | undefined;
+  isDemo: boolean;
+}
+
+/**
+ * The card for each service the importer can read. Only the ones in
+ * OFFERED_IMPORTS are shown; YouTube Music's words are kept here for when
+ * its import is switched back on (see lib/imports/types.ts and TODO.md).
+ */
+const IMPORT_CARDS: Record<ImportService, ImportCardCopy> = {
+  apple_music: {
+    accept: '.csv,text/csv',
+    multiple: true,
+    blurb:
+      'Everything you have played on Apple Music, from the copy of your data Apple will send you. Times are exact, to the second.',
+    fileHint: 'Apple Music Play Activity.csv — and Play History Daily Tracks.csv too, if it is there',
+    privacy: 'The files are read on this device. Only the plays in them are sent to SoundSage.',
+    steps: [
+      <>
+        Go to <a href="https://privacy.apple.com" target="_blank" rel="noopener noreferrer">privacy.apple.com</a>,
+        sign in, and choose <strong>Request a copy of your data</strong>.
+      </>,
+      <>
+        Tick <strong>Apple Media Services information</strong> and submit. Apple emails you when the download is
+        ready, usually within a few days.
+      </>,
+      <>
+        Download it and unzip it. There are zip files inside the zip file — keep unzipping until you reach a folder
+        called <strong>Apple Music Activity</strong>.
+      </>,
+      <>
+        Choose <strong>Apple Music Play Activity.csv</strong> below. If{' '}
+        <strong>Apple Music - Play History Daily Tracks.csv</strong> is in the folder too, choose both at once: it
+        supplies the artist names that the first file leaves out.
+      </>,
+    ],
+  },
+  youtube_music: {
+    accept: '.json,application/json',
+    blurb:
+      'Everything you have played in YouTube Music, from Google Takeout. YouTube offers no other way to read listening history.',
+    fileHint: 'watch-history.json',
+    privacy:
+      'That file lists every YouTube video you have ever watched. It is read on this device, and only the music in it is sent — the rest never leaves your browser.',
+    steps: [
+      <>
+        Go to <a href="https://takeout.google.com" target="_blank" rel="noopener noreferrer">takeout.google.com</a>.
+        Click <strong>Deselect all</strong>, then tick <strong>YouTube and YouTube Music</strong>.
+      </>,
+      <>
+        Click <strong>All YouTube data included</strong> and keep only <strong>history</strong>.
+      </>,
+      <>
+        Click <strong>Multiple formats</strong> and change History from HTML to <strong>JSON</strong>. (HTML is the
+        default, and can’t be imported.)
+      </>,
+      <>
+        Create the export. When Google emails you, download it, unzip it, and choose{' '}
+        <strong>watch-history.json</strong> below — it is in the folder <em>YouTube and YouTube Music / history</em>.
+      </>,
+    ],
+    footnote: 'Takeout records when something was played but not for how long, so every play it lists is counted.',
+  },
+};
+
+/** A service whose import is switched off, for someone who used it while it was on. */
+function RetiredCard({ service, count, isDemo }: { service: ImportService; count: SourceCount; isDemo: boolean }) {
+  const name = SERVICE_NAME[service];
+  return (
+    <section className="source-card" aria-label={name}>
+      <div className="source-head">
+        <div>
+          <Caps>Imported earlier</Caps>
+          <h2 className="source-name">{name}</h2>
+        </div>
+        <Tally lines={[plays(count.plays), dateRange(count)]} />
+      </div>
+      <p className="source-blurb">
+        Importing from {name} isn’t offered at the moment. What you brought in earlier is still part of your almanac.
+      </p>
+      {!isDemo && <RemoveImport service={service} name={name} count={count.plays} disabled={false} />}
+    </section>
+  );
 }
 
 function ImportCard({ service, count, isDemo, accept, multiple, blurb, fileHint, privacy, steps, footnote }: ImportCardProps) {

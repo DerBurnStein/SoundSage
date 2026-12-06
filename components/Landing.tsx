@@ -15,7 +15,7 @@ const SECTIONS: { kanji: string; title: string; body: string }[] = [
   {
     kanji: '一',
     title: 'A daily record',
-    body: 'Every play, kept in order. Open any day of the past year and read what was on, and when. Spotify is recorded as you listen; Apple Music and YouTube Music history can be brought in too.',
+    body: 'Every play, kept in order. Open any day of the past year and read what was on, and when. Spotify is recorded as you listen; Apple Music history can be brought in too.',
   },
   {
     kanji: '二',
