@@ -2,6 +2,7 @@ export const dynamic = 'force-dynamic';
 
 import type { Metadata } from 'next';
 import { auth } from '@/lib/auth';
+import { hasAnyPlays } from '@/lib/import-plays';
 import { parseRange } from '@/lib/range';
 import { resolveUserTimezone } from '@/lib/timezone';
 import {
@@ -51,7 +52,8 @@ export default async function TracksPage({ searchParams }: PageProps) {
   if (!session) return <SignInPrompt action={<SignInButton />} />;
 
   const conn = await getSpotifyConnection(session.userId);
-  if (!conn.connected) return <ConnectSpotifyPrompt />;
+  // Something to show: a Spotify connection, or history imported from elsewhere.
+  if (!conn.connected && !(await hasAnyPlays(session.userId))) return <ConnectSpotifyPrompt />;
 
   const view = TRACK_VIEWS.includes(searchParams.view as TrackView)
     ? (searchParams.view as TrackView)

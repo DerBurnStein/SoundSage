@@ -11,6 +11,7 @@
 import { db } from './db';
 import { cached } from './cache';
 import { hasPlaybackScopes, hasPlaylistScopes } from './playback';
+import { serviceOfSource } from './imports/types';
 import type { ParsedRange } from './range';
 import { trackMood, quadrantOf, type MoodQuadrantId } from './mood';
 import {
@@ -829,7 +830,7 @@ export async function getRecentHistory(
     },
     orderBy: { playedAt: 'desc' },
     take: limit + 1,
-    select: { id: true, trackId: true, playedAt: true },
+    select: { id: true, trackId: true, playedAt: true, source: true },
   });
   const hasMore = rows.length > limit;
   const sliced = hasMore ? rows.slice(0, limit) : rows;
@@ -850,6 +851,7 @@ export async function getRecentHistory(
     return {
       id: String(row.id),
       playedAt: row.playedAt.toISOString(),
+      via: serviceOfSource(row.source),
       track: {
         id: row.trackId,
         name: t?.name ?? 'Unknown track',
@@ -880,7 +882,7 @@ export async function getEventsBetween(
     where: { userId, playedAt: { gte: from, lt: to } },
     orderBy: { playedAt: 'desc' },
     take: limit,
-    select: { id: true, trackId: true, playedAt: true, msPlayed: true },
+    select: { id: true, trackId: true, playedAt: true, msPlayed: true, source: true },
   });
   const trackIds = [...new Set(rows.map((r) => r.trackId))];
   const tracks = await db.track.findMany({
@@ -897,6 +899,7 @@ export async function getEventsBetween(
       id: String(row.id),
       playedAt: row.playedAt.toISOString(),
       msPlayed: row.msPlayed,
+      via: serviceOfSource(row.source),
       track: {
         id: row.trackId,
         name: t?.name ?? 'Unknown track',

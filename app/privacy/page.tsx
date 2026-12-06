@@ -68,6 +68,16 @@ export default function PrivacyPage() {
           each was played). The file itself is read once and not kept.
         </p>
         <p>
+          If you import your Apple Music or YouTube Music history, the
+          file you choose is read by your own browser and never uploaded.
+          Only the plays found in it are sent to us and stored: track,
+          artist, album, time, and how long each was played where the
+          file says. Google&apos;s file lists every YouTube video you have
+          watched; everything in it that isn&apos;t music stays on your
+          device. You can remove an import&apos;s plays at any time from
+          the Sources page.
+        </p>
+        <p>
           We also store the timezone your browser reports, so that
           &ldquo;today&rdquo; and the hours on your charts match your own
           clock.
@@ -140,6 +150,14 @@ export default function PrivacyPage() {
             Your browser then fetches the clip directly from their
             servers, so, as with any website, they see your IP address.
             Previews are not recorded as plays.
+          </li>
+          <li>
+            <strong>Spotify (identifying imported tracks)</strong> — a
+            track imported from Apple Music or YouTube Music arrives as a
+            title and an artist. To give it artwork and file it with the
+            rest of your listening, we look it up in Spotify&apos;s
+            catalogue by that title and artist. Nothing about you is
+            sent, and no Spotify account is needed.
           </li>
           <li>
             <strong>LRCLIB (lyrics)</strong> — the Now Playing panel

@@ -35,7 +35,10 @@ export default function TermsPage() {
           Spotify Web API under the OAuth scopes you grant. It does not
           modify your library or playlists. Lyrics and credits shown
           beside a track come from public community databases (LRCLIB and
-          MusicBrainz) and may be incomplete or wrong. Pressing play on a
+          MusicBrainz) and may be incomplete or wrong. History you import
+          from Apple Music or YouTube Music is matched to a catalogue by
+          title and artist, and a match is occasionally the wrong version
+          of a song, or missing. Pressing play on a
           track
           plays a 30-second preview from Deezer or Apple; if you choose
           to turn on full-track playback (Spotify Premium only), it can

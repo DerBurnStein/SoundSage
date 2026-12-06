@@ -108,7 +108,11 @@ model SpotifyAccount {
 // ─── Track metadata cache ─────────────────────────────────────────────────────
 
 model Track {
-  id          String   @id // Spotify track ID (no URI prefix — just the bare ID)
+  // The Spotify track id (no URI prefix) for anything in Spotify's catalogue.
+  // Plays imported from other services start out under a provisional id
+  // ('yt:<video id>', 'am:<hash>') and are moved to the catalogue track once
+  // it has been identified — see TrackAlias.
+  id          String   @id
   name        String
   artistNames String[]
   artistIds   String[] // parallel to artistNames; references Artist.id
@@ -121,6 +125,33 @@ model Track {
   topSnapshots TopTrackSnapshot[]
 
   @@map("tracks")
+}
+
+// ─── Other services' names for a track ────────────────────────────────────────
+//
+// History imported from Apple Music or YouTube Music names a track the way
+// that service does: a YouTube video id, or just a title and an artist. Each
+// such name gets a provisional Track row so the plays can be recorded at
+// once, and a background pass then works out which catalogue track it is.
+// This table is the memory of that pass:
+//
+//   • trackId set    — the provisional id turned out to be that catalogue
+//                      track. Its plays have been moved there, and later
+//                      imports of the same name go straight to it.
+//   • trackId null   — looked for it and found nothing convincing. The plays
+//                      stay under the provisional track; `checkedAt` says
+//                      when, so the question isn't asked again every batch.
+//
+// It also answers the reverse question the player asks: which YouTube video
+// is this catalogue track?
+
+model TrackAlias {
+  alias     String   @id // 'yt:<video id>' | 'am:<hash of artist, title, album>'
+  trackId   String?
+  checkedAt DateTime @default(now())
+
+  @@index([trackId])
+  @@map("track_aliases")
 }
 
 // ─── Artist metadata cache (genres backfilled async) ──────────────────────────

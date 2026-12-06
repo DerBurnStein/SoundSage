@@ -51,7 +51,7 @@ export default async function PlaylistPage({ params }: PageProps) {
   if (!session) return <SignInPrompt action={<SignInButton />} />;
 
   const conn = await getSpotifyConnection(session.userId);
-  if (!conn.connected) return <ConnectSpotifyPrompt />;
+  if (!conn.connected) return <ConnectSpotifyPrompt spotifyOnly />;
 
   if (!/^[A-Za-z0-9-]{1,40}$/.test(params.id)) notFound();
 

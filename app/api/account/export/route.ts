@@ -23,6 +23,8 @@ const SOURCE_LABEL: Record<string, string> = {
   currently_playing: 'recorded',
   extended_history: 'spotify_export',
   lastfm_import: 'lastfm',
+  apple_music_export: 'apple_music',
+  youtube_music_takeout: 'youtube_music',
   synthetic: 'estimated',
 };
 

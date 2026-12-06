@@ -7,6 +7,7 @@
 
 import type { Metadata } from 'next';
 import { auth } from '@/lib/auth';
+import { hasAnyPlays } from '@/lib/import-plays';
 import { parseRange } from '@/lib/range';
 import { resolveUserTimezone } from '@/lib/timezone';
 import {
@@ -116,7 +117,8 @@ export default async function OverviewPage({ searchParams }: PageProps) {
 
   const userId = session.userId;
   const conn = await getSpotifyConnection(userId);
-  if (!conn.connected) {
+  // Something to show: a Spotify connection, or history imported from elsewhere.
+  if (!conn.connected && !(await hasAnyPlays(userId))) {
     return (
       <>
         <MotifRail tab="overview" />

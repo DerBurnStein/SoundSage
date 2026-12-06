@@ -94,6 +94,7 @@ export function Footer() {
             <li><Link href="/patterns" style={linkStyle}>Patterns</Link></li>
             <li><Link href="/tracks" style={linkStyle}>Tracks</Link></li>
             <li><Link href="/artists" style={linkStyle}>Artists</Link></li>
+            <li><Link href="/sources" style={linkStyle}>Sources</Link></li>
           </ul>
         </nav>
 

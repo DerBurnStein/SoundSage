@@ -17,7 +17,7 @@ export default async function PlaylistsPage() {
   if (!session) return <SignInPrompt action={<SignInButton />} />;
 
   const conn = await getSpotifyConnection(session.userId);
-  if (!conn.connected) return <ConnectSpotifyPrompt />;
+  if (!conn.connected) return <ConnectSpotifyPrompt spotifyOnly />;
 
   return (
     <>
