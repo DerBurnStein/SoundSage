@@ -21,6 +21,12 @@ export interface PlaySource {
   label: string;
   /** A page in the app that shows the same list, when there is one. */
   href?: string | null;
+  /**
+   * For a queue made of introduced sets (the Sage's programme): each set's
+   * heading and note, and the stretch of the queue it covers, so the Now
+   * Playing panel can say which set is on and why.
+   */
+  sets?: { title: string; note: string; from: number; count: number }[];
 }
 
 /** What SoundSage has always asked Spotify for: read-only listening data. */
@@ -40,14 +46,31 @@ export const BASE_SCOPES = [
  * when a listener asks for in-page playback, so someone who just wants the
  * almanac is never asked to let it control their Spotify.
  *   • streaming + user-read-private — required by Spotify's Web Playback SDK
- *   • user-modify-playback-state    — to start a track on this page's player
+ *   • user-modify-playback-state    — to start a track on this page's player,
+ *     and to pause, skip or move what is playing on another device
+ *   • user-read-playback-state      — to say *which* device is playing
+ *     ("Playing on Kitchen speaker"). Added after the first three, so a
+ *     connection can have playback without it; nothing depends on it.
  */
-export const PLAYBACK_SCOPES = ['streaming', 'user-read-private', 'user-modify-playback-state'];
+export const PLAYBACK_SCOPES = [
+  'streaming',
+  'user-read-private',
+  'user-modify-playback-state',
+  'user-read-playback-state',
+];
 
 /** True when a stored scope string covers full-track playback. */
 export function hasPlaybackScopes(scopes: string | null | undefined): boolean {
   const granted = new Set((scopes ?? '').split(/\s+/).filter(Boolean));
   return granted.has('streaming') && granted.has('user-modify-playback-state');
+}
+
+/**
+ * True when a stored scope string lets the app ask which device is playing.
+ * Without it Spotify still says what is playing, just not where.
+ */
+export function hasDeviceScope(scopes: string | null | undefined): boolean {
+  return (scopes ?? '').split(/\s+/).includes('user-read-playback-state');
 }
 
 /**

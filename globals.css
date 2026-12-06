@@ -1470,6 +1470,38 @@ html[data-player="on"] .enrich-note { bottom: calc(var(--player-height, 74px) + 
   background: var(--ink);
 }
 .player-range:disabled { cursor: default; opacity: 0.5; }
+/* Music on another device that can't be steered from here: the scrubber
+   still tells the time, at full strength, with nothing to take hold of. */
+.player-range[data-watching="true"]:disabled { opacity: 1; }
+.player-range[data-watching="true"]::-webkit-slider-thumb { visibility: hidden; }
+.player-range[data-watching="true"]::-moz-range-thumb { visibility: hidden; }
+
+/* ── Playing on another device ──
+   The bar is then a window onto the music rather than the thing making the
+   sound. A doubled rule along its top marks the difference; the label at the
+   right names the device. */
+.player-bar[data-where="elsewhere"] { border-top: 4px double var(--ink); }
+.player-bar[data-where="elsewhere"] .player-mode-label { color: var(--ink); }
+.device-glyph { flex: none; }
+/* The one thing to press when the other device can't be controlled. */
+.player-here-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--ink);
+  background: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--paper);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+.player-here-btn:hover { opacity: 0.85; }
 
 .player-side { display: flex; align-items: center; gap: 14px; }
 .player-mode {
@@ -1480,6 +1512,11 @@ html[data-player="on"] .enrich-note { bottom: calc(var(--player-height, 74px) + 
   white-space: nowrap;
 }
 .player-mode-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 260px;
+  overflow: hidden;
   font-family: var(--font-sans);
   font-size: 9.5px;
   font-weight: 600;
@@ -1487,6 +1524,8 @@ html[data-player="on"] .enrich-note { bottom: calc(var(--player-height, 74px) + 
   text-transform: uppercase;
   color: var(--seal);
 }
+/* A device can have a long name ("Jo's Living Room Soundbar"). */
+.player-mode-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .player-mode-label[data-mode="spotify"] { color: var(--moss); }
 .player-mode-sub {
   font-family: var(--font-mono);
@@ -1505,6 +1544,7 @@ html[data-player="on"] .enrich-note { bottom: calc(var(--player-height, 74px) + 
   color: var(--ink);
   cursor: pointer;
 }
+.player-link:disabled { opacity: 0.5; cursor: progress; }
 
 .player-volume { display: flex; align-items: center; gap: 2px; }
 .player-volume .player-range { flex: none; width: 76px; }
@@ -1828,6 +1868,124 @@ html[data-player="on"] .enrich-note { bottom: calc(var(--player-height, 74px) + 
   list-style: none;
 }
 
+/* ── The Sage's programme ──
+   Set out like the programme printed for a concert: ruled columns, one per
+   set, each with its heading, a note, and its songs. Scrolls sideways when
+   the columns don't all fit. */
+.programme .shelf-head { align-items: flex-end; }
+.programme-tools { flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+.programme-tools .button-primary,
+.programme-tools .button-secondary { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.programme-tools .button-secondary:disabled { opacity: 0.55; cursor: progress; }
+.programme-sets {
+  display: grid;
+  grid-auto-flow: column;
+  /* Six fit side by side at the page's full width. */
+  grid-auto-columns: minmax(220px, 1fr);
+  list-style: none;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scrollbar-width: thin;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+  transition: opacity 0.2s ease;
+}
+/* The old programme dims while the next edition is drawn up. */
+.programme-sets[data-updating="true"] { opacity: 0.55; }
+.programme-set {
+  min-width: 0;
+  padding: 14px 14px 12px;
+  border-left: 1px solid var(--rule);
+  scroll-snap-align: start;
+}
+.programme-set:first-child { border-left: 0; }
+.programme-set[data-active="true"] { background: var(--paper-2); box-shadow: inset 0 3px 0 var(--seal); }
+.programme-set-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--dim);
+}
+.programme-set[data-active="true"] .programme-set-head > span:first-child { color: var(--seal); font-weight: 600; }
+/* Room for a heading of two lines, so the notes start level across the columns. */
+.programme-set-title-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 43px;
+  margin-top: 8px;
+}
+.programme-set-title {
+  font-family: var(--font-serif);
+  font-size: 17px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+  color: var(--ink);
+}
+.programme-set-play {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--ink);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.programme-set-play:hover,
+.programme-set[data-active="true"] .programme-set-play { background: var(--ink); color: var(--paper); }
+.programme-set-note {
+  /* Four lines' worth, so the song lists start level across the columns. */
+  min-height: 5.8em;
+  margin-top: 8px;
+  font-family: var(--font-mincho);
+  font-style: italic;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.programme-tracks { display: grid; gap: 1px; margin: 10px -6px 0; list-style: none; }
+.programme-track {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 4px 6px;
+  border: 0;
+  background: none;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+.programme-track:hover { background: var(--paper-3); }
+.programme-track-text { display: block; min-width: 0; }
+.programme-track-title,
+.programme-track-artist { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.programme-track-title { font-family: var(--font-sans); font-size: 12.5px; font-weight: 500; color: var(--ink); }
+.programme-track-artist { font-family: var(--font-mincho); font-style: italic; font-size: 11.5px; color: var(--muted); }
+.programme-track[data-active="true"] .programme-track-title { color: var(--ember); }
+@media (max-width: 720px) {
+  .programme .shelf-head { align-items: flex-start; flex-direction: column; gap: 14px; }
+  .programme-tools { justify-content: flex-start; }
+  .programme-sets { grid-auto-columns: minmax(78vw, 1fr); }
+  .programme-set-title-row,
+  .programme-set-note { min-height: 0; }
+}
+
 /* ── Words between the shelves ── */
 .listen-band { padding: 26px 28px; border-bottom: 1px solid var(--rule); }
 .listen-band > * { max-width: 1380px; margin-left: auto; margin-right: auto; }
@@ -2121,6 +2279,15 @@ html[data-player="on"] .enrich-note { bottom: calc(var(--player-height, 74px) + 
   color: var(--seal);
 }
 .np-mode[data-mode="spotify"] { color: var(--moss); }
+/* On another device: plain ink, like the bar's label for the same thing. */
+.np-mode[data-where="elsewhere"] { color: var(--ink); }
+.np-here-btn { margin-top: 12px; }
+
+/* The masthead's now-playing card is a button: pressing it shows the player. */
+.masthead-np-label { min-width: 0; max-width: 100%; white-space: nowrap; }
+.masthead-np-label > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.masthead-np-card:not(:disabled):hover { border-color: var(--ink) !important; }
+.masthead-np-card:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 
 /* Scrubber and transport inside the panel — phones only (see below). */
 .np-transport { display: none; }
@@ -2173,6 +2340,22 @@ html[data-player="on"] .enrich-note { bottom: calc(var(--player-height, 74px) + 
 }
 .np-card-foot a { color: inherit; }
 .np-card-empty {
+  font-family: var(--font-mincho);
+  font-style: italic;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+/* The Sage's introduction to the set that is on. */
+.np-sage-set {
+  font-family: var(--font-serif);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--ink);
+}
+.np-sage-note {
+  margin-top: 6px;
   font-family: var(--font-mincho);
   font-style: italic;
   font-size: 14px;

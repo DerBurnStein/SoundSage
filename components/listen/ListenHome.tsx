@@ -1,8 +1,8 @@
 // SoundSage — Listen (the home page for anyone signed in)
 //
 // The page for putting music on: a greeting with two one-click starts, the
-// last things played, the listener's playlists, suggestions, and what has
-// been on repeat. Everything here plays in the page (see components/player).
+// Sage's programme, the last things played, the listener's playlists,
+// suggestions, and what has been on repeat. Everything here plays in the page (see components/player).
 //
 // Server component. What comes from the almanac's own tables is fetched here
 // so the page arrives with something on it; playlists (Spotify) and
@@ -18,6 +18,7 @@ import { MotifRail } from '@/components/motif/MotifRail';
 import { cleanTrackName } from '@/components/primitives';
 import { ListenHero } from './ListenHero';
 import { PlaylistShelf } from './Playlists';
+import { ProgrammeSection } from './Programme';
 import { Recommendations } from './Recommendations';
 import { Shelf } from './Shelf';
 import { TrackCards } from './Cards';
@@ -63,6 +64,9 @@ export async function ListenHome({ userId }: { userId: string }) {
     <>
       <MotifRail tab="listen" />
       <ListenHero recent={recent} favourites={favourites.length > 1 ? favourites : onRepeat} />
+
+      {/* The site's own DJ: sets drawn from the almanac, with a word on each. */}
+      <ProgrammeSection />
 
       {recent.length > 0 && (
         <Shelf

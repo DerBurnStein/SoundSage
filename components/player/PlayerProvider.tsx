@@ -17,10 +17,23 @@
 // The player picks 'spotify' whenever it is available and falls back to
 // previews — quietly and with a one-line explanation — whenever it isn't.
 //
-// This file holds the engine and exposes it through context: what is on, the
-// queue it came from, and whether the Now Playing panel is showing. PlayerBar
-// draws the docked bar, NowPlayingPanel the column beside the page, and
-// PlayCover (with the Listen page's cards) the play buttons.
+// Music doesn't only play here, though. The listener's Spotify may be playing
+// on a phone or a speaker while this page sits open, and the bar follows
+// that as well: it shows what is on and how far in, says which device it is
+// on, and — for a listener who has allowed in-page playback — pauses, skips
+// and seeks it, or brings it to this page. What Spotify reports comes from
+// useSpotifyNow; lib/now-playing.ts decides which of "here" and "elsewhere"
+// is showing.
+//
+// This file holds the engine and exposes it through context, in two parts:
+//
+//   • usePlayer()     — this page's own player: what is queued, how to play
+//     something, whether the Now Playing panel is open. The play buttons all
+//     over the site use this, and it never changes because of another device.
+//   • useNowShowing() — what the bar is about right now, which is either
+//     this page's player or the other device, with transport controls that
+//     do the right thing for whichever it is. PlayerBar, NowPlayingPanel and
+//     the masthead's card (through useAudible) draw from this.
 
 'use client';
 
@@ -34,8 +47,20 @@ import {
   useState,
 } from 'react';
 import { useSession } from 'next-auth/react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { isSpotifyId, playbackWindow, type PlaySource, type PlayerTrack } from '@/lib/playback';
+import {
+  SETTLE_MS,
+  contextSource,
+  pickView,
+  positionAt,
+  type NowPlayingDevice,
+  type NowPlayingResponse,
+  type PlaybackSample,
+  type PlayerView,
+} from '@/lib/now-playing';
+import { cleanAlbumName, cleanTrackName } from '../primitives';
+import { useSpotifyNow } from './useSpotifyNow';
 import type { SpotifySdkPlayer, SpotifySdkState } from './spotify-sdk';
 
 export type { PlayerTrack, PlaySource };
@@ -116,6 +141,114 @@ export function usePlayer(): PlayerContextValue {
   const ctx = useContext(PlayerContext);
   if (!ctx) throw new Error('usePlayer must be used inside <PlayerProvider>');
   return ctx;
+}
+
+// ─── What the bar is showing ────────────────────────────────────────────────
+
+/** Where the music is coming out: this page, or another of the listener's devices. */
+export type Where = 'here' | 'elsewhere';
+
+/**
+ * The thing the bar and the panel are about: this page's own player, or what
+ * the listener's Spotify is playing on another device. One shape for both,
+ * so the components that draw it only ask "where" when the wording differs.
+ */
+export interface Showing {
+  where: Where;
+  track: PlayerTrack;
+  status: PlayerStatus;
+  /** Elsewhere is always whole tracks on Spotify. */
+  mode: PlayerMode;
+  durationMs: number;
+  hasPrev: boolean;
+  hasNext: boolean;
+  /**
+   * The transport buttons do something. Always so here; elsewhere it takes
+   * the same permission as in-page playback.
+   */
+  canControl: boolean;
+  /** The other device, when Spotify says which it is. */
+  device: NowPlayingDevice | null;
+  /** Elsewhere: Spotify would name the device if asked for one more permission. */
+  canNameDevice: boolean;
+  /** What it is playing from ("Liked Songs", "Spotify DJ"), when known. */
+  source: PlaySource | null;
+  /** Spotify's DJ is speaking between songs. */
+  djTalking: boolean;
+  /** Elsewhere, with a queue of this page's own waiting behind it. */
+  hasOwnQueue: boolean;
+  /** Bumps whenever the position jumps or is re-read, so clocks look again. */
+  positionEpoch: number;
+  getPosition: () => number;
+  toggle: () => void;
+  next: () => void;
+  prev: () => void;
+  seek: (ms: number) => void;
+  /** Elsewhere: play it in this page instead. Call from inside a click. */
+  bringHere: () => void;
+  /** Elsewhere: go back to this page's own queue. */
+  backToQueue: () => void;
+  /** Here: stop and put the player away. Elsewhere: stop showing it. */
+  close: () => void;
+}
+
+const ShowingContext = createContext<Showing | null>(null);
+
+/** What the bar is showing, or null when there is no bar. */
+export function useNowShowing(): Showing | null {
+  return useContext(ShowingContext);
+}
+
+/**
+ * What can actually be heard right now, for the masthead's card. Unlike
+ * Showing it is never a paused track, and it doesn't go away when the
+ * listener closes the bar.
+ */
+export interface Audible {
+  where: Where;
+  track: PlayerTrack;
+  mode: PlayerMode;
+  durationMs: number;
+  device: NowPlayingDevice | null;
+  djTalking: boolean;
+  positionEpoch: number;
+  getPosition: () => number;
+}
+
+interface AudibleValue {
+  audible: Audible | null;
+  /** Bring the bar (if it was dismissed) and the Now Playing panel into view. */
+  reveal: () => void;
+}
+
+const AudibleContext = createContext<AudibleValue>({ audible: null, reveal: () => undefined });
+
+export function useAudible(): AudibleValue {
+  return useContext(AudibleContext);
+}
+
+const nothing = () => undefined;
+
+/** What to tell the listener when another device wouldn't take a command. */
+const CONTROL_FAILURES: Record<string, string> = {
+  playback_not_enabled: 'Controlling another device needs full-track playback turned on.',
+  premium_required: 'Controlling playback from here needs Spotify Premium.',
+  no_device: 'Spotify has nothing playing to control just now.',
+  not_allowed: 'That device didn’t accept the command.',
+  reconnect: 'Reconnect Spotify to control playback from here.',
+  rate_limited: 'Spotify asked us to slow down — try again in a few seconds.',
+};
+
+/** A command just sent to another device, shown at once rather than at the next poll. */
+interface Nudge {
+  playing: boolean;
+  progressMs: number;
+  /** When it was sent (epoch ms). An answer from Spotify newer than this replaces it. */
+  at: number;
+  /** A skip: wait for the track to change from this one… */
+  skippingFrom?: string;
+  /** …but not for longer than this. */
+  until?: number;
 }
 
 // ─── Small helpers ──────────────────────────────────────────────────────────
@@ -218,13 +351,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const { data: session, status: authStatus } = useSession();
   const isDemo = session?.demo === true;
 
-  // Shares its cache entry with the masthead's now-playing widget.
-  const { data: conn } = useQuery<{ connected: boolean; playback?: boolean }>({
+  // Shares its cache entry with the now-playing feed.
+  const { data: conn } = useQuery<{ connected: boolean; playback?: boolean; devices?: boolean }>({
     queryKey: ['spotify-connection'],
     queryFn: async () => {
       const r = await fetch('/api/spotify/connection');
       if (!r.ok) return { connected: false };
-      return (await r.json()) as { connected: boolean; playback?: boolean };
+      return (await r.json()) as { connected: boolean; playback?: boolean; devices?: boolean };
     },
     enabled: authStatus === 'authenticated',
     staleTime: 5 * 60 * 1000,
@@ -254,6 +387,11 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const [blocked, setBlockedState] = useState<'premium' | 'unsupported' | null>(null);
   const [engine, setEngineState] = useState<PlayerEngine>('spotify');
   const [positionEpoch, setPositionEpoch] = useState(0);
+  // Another device: a command just sent to it, and the listener's two
+  // standing choices — "stay with my own queue" and "stop showing me that".
+  const [nudge, setNudge] = useState<Nudge | null>(null);
+  const [keepHere, setKeepHere] = useState(false);
+  const [elsewhereHidden, setElsewhereHidden] = useState(false);
 
   // The engine runs from event handlers and async continuations, which must
   // see current values rather than the ones captured at render — so the
@@ -286,6 +424,16 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const deviceActiveRef = useRef(false); // true while Spotify is playing through this page
   const clockRef = useRef({ base: 0, at: 0, running: false, duration: 0 });
   const startTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Another device (see "What is playing elsewhere", further down)
+  const sampleRef = useRef<PlaybackSample | null>(null); // where the other device has got to
+  const elsewhereTrackRef = useRef<PlayerTrack | null>(null);
+  const elsewhereSourceRef = useRef<PlaySource | null>(null);
+  const lastHeardRef = useRef<NowPlayingResponse | null>(null);
+  const hereStoppedAtRef = useRef(0); // when playback in this page last stopped
+  const wasBusyRef = useRef(false);
+  const viewRef = useRef<PlayerView>(null);
+  const goneSinceRef = useRef<number | null>(null);
 
   const setMode = useCallback((m: PlayerMode) => {
     modeRef.current = m;
@@ -935,6 +1083,11 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
   const close = useCallback(() => {
     shutDown();
+    // Closing the player means "put it away" — so if another device is
+    // playing, don't answer by springing back up to show that instead.
+    if (sampleRef.current?.playing) setElsewhereHidden(true);
+    // "Stay with my queue" has nothing left to stay with.
+    setKeepHere(false);
     openRef.current = false;
     queueRef.current = [];
     setQueueState([]);
@@ -963,7 +1116,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     }
     const onChange = (e: MediaQueryListEvent) => {
       if (!e.matches) setPanelOpenState(false);
-      else if (openRef.current && panelPrefRef.current === 'open') setPanelOpenState(true);
+      else if (viewRef.current !== null && panelPrefRef.current === 'open') setPanelOpenState(true);
     };
     query.addEventListener?.('change', onChange);
     return () => query.removeEventListener?.('change', onChange);
@@ -988,6 +1141,427 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     }
     setNotice('Couldn’t start the hand-off to Spotify. Try again in a moment.');
   }, []);
+
+  // ── What is playing elsewhere ─────────────────────────────────────────────
+  // The listener's Spotify may be playing on another device entirely. The
+  // feed says what and (permission allowing) where; from that and from this
+  // page's own state, pickView decides what the bar is about.
+
+  const queryClient = useQueryClient();
+  const feed = useSpotifyNow();
+  const refreshFeed = feed.refresh;
+
+  // The answer to go by: the latest one with a track in it. Spotify's DJ
+  // talks between songs and reports that as "playing, no track" — the song
+  // before stays up for those few seconds instead of the bar blinking out.
+  let heard: NowPlayingResponse | null = null;
+  let djTalking = false;
+  if (feed.now) {
+    if (feed.now.track && (feed.now.playing || feed.now.paused)) {
+      heard = feed.now;
+      lastHeardRef.current = feed.now;
+    } else if (feed.now.djTalking && lastHeardRef.current) {
+      heard = lastHeardRef.current;
+      djTalking = true;
+    } else {
+      lastHeardRef.current = null;
+    }
+  }
+  const heardTrack = heard?.track ?? null;
+  const heardDevice = heard?.device ?? null;
+
+  // A command sent from here shows at once; Spotify's next answer replaces
+  // it. (A skip waits a little longer, for the track to actually change.)
+  const nudged =
+    nudge &&
+    heardTrack &&
+    (nudge.at > feed.at || (nudge.skippingFrom === heardTrack.id && Date.now() < (nudge.until ?? 0)))
+      ? nudge
+      : null;
+  const skipping = !!nudged?.skippingFrom;
+  const elsewherePlaying = !djTalking && (nudged ? nudged.playing : heard?.playing === true);
+
+  const sample: PlaybackSample | null = heardTrack
+    ? nudged
+      ? {
+          progressMs: nudged.progressMs,
+          durationMs: heardTrack.durationMs,
+          playing: nudged.playing && !skipping,
+          at: nudged.at,
+          lagMs: 0,
+        }
+      : {
+          progressMs: djTalking ? heardTrack.durationMs : (heard?.progressMs ?? 0),
+          durationMs: heardTrack.durationMs,
+          playing: elsewherePlaying,
+          at: feed.at,
+          lagMs: feed.lagMs,
+        }
+    : null;
+  sampleRef.current = sample;
+  const elsewhereEpoch = feed.at + (nudged ? nudged.at : 0);
+
+  const elsewhereTrack = useMemo<PlayerTrack | null>(
+    () =>
+      heardTrack
+        ? {
+            id: heardTrack.id,
+            name: cleanTrackName(heardTrack.name),
+            artist:
+              heardTrack.artists.length > 0 ? heardTrack.artists.map((a) => a.name).join(', ') : 'Unknown artist',
+            album: heardTrack.album.name ? cleanAlbumName(heardTrack.album.name) : null,
+            imageUrl: heardTrack.album.imageUrl,
+            durationMs: heardTrack.durationMs,
+          }
+        : null,
+    [heardTrack]
+  );
+  elsewhereTrackRef.current = elsewhereTrack;
+
+  const heardContext = heard?.context ?? null;
+  const elsewhereSource = useMemo<PlaySource | null>(() => {
+    if (!heardTrack) return null;
+    // A playlist playing elsewhere is named when it is one of the listener's
+    // own, which the Listen page has usually already fetched.
+    const listing = queryClient.getQueryData<{ playlists?: { id: string; name: string }[] }>(['listen-playlists']);
+    const names = new Map((listing?.playlists ?? []).map((p) => [p.id, p.name] as const));
+    return contextSource(heardContext, heardTrack, names);
+  }, [heardContext, heardTrack, queryClient]);
+  elsewhereSourceRef.current = elsewhereSource;
+
+  // Is the "other device" in fact this page? Certain when Spotify names the
+  // device; when it doesn't, timing settles it (see SETTLE_MS).
+  const own =
+    !!heardDevice &&
+    ((!!heardDevice.id && heardDevice.id === deviceIdRef.current) ||
+      (heardDevice.name === 'SoundSage' && deviceActiveRef.current));
+
+  const hereBusy = open && (status === 'playing' || status === 'loading');
+  if (wasBusyRef.current && !hereBusy) hereStoppedAtRef.current = Date.now();
+  wasBusyRef.current = hereBusy;
+
+  const view = pickView({
+    hereOpen: open && !!track,
+    hereBusy,
+    hereStoppedAt: hereStoppedAtRef.current,
+    keepHere,
+    elsewhere: elsewhereTrack ? { playing: elsewherePlaying || djTalking, at: feed.at, own } : null,
+    elsewhereHidden,
+    was: viewRef.current,
+  });
+  viewRef.current = view;
+
+  // Playback here just stopped: once Spotify has had time to notice, ask
+  // whether the music carried on somewhere else.
+  useEffect(() => {
+    if (!hereBusy && hereStoppedAtRef.current > 0) refreshFeed(SETTLE_MS + 400);
+  }, [hereBusy, refreshFeed]);
+
+  // Playing something here ends an earlier "stay with my queue" — except in
+  // the demo, whose other device is simulated and never stops: there, once a
+  // visitor has played something, the bar stays theirs.
+  useEffect(() => {
+    if (hereBusy) setKeepHere(isDemo);
+  }, [hereBusy, isDemo]);
+
+  // "Stop showing me that" lasts as long as that spell of listening does:
+  // when the other device has had nothing on for a minute, it is forgotten.
+  useEffect(() => {
+    if (!feed.now || heard) {
+      goneSinceRef.current = null;
+      return;
+    }
+    goneSinceRef.current ??= Date.now();
+    if (elsewhereHidden && Date.now() - goneSinceRef.current > 60_000) setElsewhereHidden(false);
+  }, [feed.now, feed.at, heard, elsewhereHidden]);
+
+  // The panel comes along with the bar for a listener who keeps it open.
+  useEffect(() => {
+    if (view === 'elsewhere' && panelPrefRef.current === 'open' && panelDocks()) setPanelOpenState(true);
+  }, [view]);
+
+  // Pausing, skipping and seeking another device take Spotify Premium, like
+  // playing here does — but not a browser that can run Spotify's player.
+  const canControlElsewhere = fullPlayback === 'on' && blocked !== 'premium';
+
+  const command = useCallback(
+    async (body: Record<string, unknown>): Promise<boolean> => {
+      try {
+        const r = await fetch('/api/spotify/player/control', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        if (r.ok) return true;
+        const code = ((await r.json().catch(() => null)) as { error?: string } | null)?.error ?? '';
+        if (code === 'premium_required') {
+          blockedRef.current = 'premium';
+          setBlockedState('premium');
+        }
+        setNotice(CONTROL_FAILURES[code] ?? 'Spotify didn’t take that. Try again in a moment.');
+      } catch {
+        setNotice('Couldn’t reach the server — check your connection and try again.');
+      }
+      // Put the display back to whatever Spotify says is true.
+      setNudge(null);
+      refreshFeed();
+      return false;
+    },
+    [refreshFeed]
+  );
+
+  const toggleElsewhere = useCallback(() => {
+    const s = sampleRef.current;
+    if (!s) return;
+    const at = Date.now();
+    const resume = !s.playing;
+    setNotice(null);
+    setNudge({ playing: resume, progressMs: positionAt(s, at), at });
+    void command({ action: resume ? 'resume' : 'pause' }).then((ok) => {
+      if (ok) refreshFeed(1200);
+    });
+  }, [command, refreshFeed]);
+
+  const skipElsewhere = useCallback(
+    (dir: 1 | -1) => {
+      if (!sampleRef.current) return;
+      const at = Date.now();
+      setNotice(null);
+      setNudge(
+        dir > 0
+          ? { playing: true, progressMs: 0, at, skippingFrom: lastHeardRef.current?.track?.id, until: at + 4000 }
+          : // "Previous" may only rewind this track, so there is no change to wait for.
+            { playing: true, progressMs: 0, at }
+      );
+      void command({ action: dir > 0 ? 'next' : 'previous' }).then((ok) => {
+        if (!ok) return;
+        refreshFeed(700);
+        refreshFeed(2200);
+      });
+    },
+    [command, refreshFeed]
+  );
+  const nextElsewhere = useCallback(() => skipElsewhere(1), [skipElsewhere]);
+  const prevElsewhere = useCallback(() => skipElsewhere(-1), [skipElsewhere]);
+
+  const seekElsewhere = useCallback(
+    (ms: number) => {
+      const s = sampleRef.current;
+      if (!s) return;
+      const to = Math.max(0, Math.min(Math.round(ms), s.durationMs > 0 ? s.durationMs : Math.round(ms)));
+      setNudge({ playing: s.playing, progressMs: to, at: Date.now() });
+      void command({ action: 'seek', positionMs: to }).then((ok) => {
+        if (ok) refreshFeed(1200);
+      });
+    },
+    [command, refreshFeed]
+  );
+
+  const getElsewherePosition = useCallback(
+    (): number => (sampleRef.current ? positionAt(sampleRef.current, Date.now()) : 0),
+    []
+  );
+
+  /**
+   * Plays here what is playing elsewhere. With full-track playback the music
+   * itself moves — Spotify hands the session, queue and all, to this page's
+   * player. Without it, the same track starts here as a preview.
+   */
+  const bringHere = useCallback(() => {
+    const target = elsewhereTrackRef.current;
+    if (!target) return;
+    const from = elsewhereSourceRef.current;
+    const whole =
+      fullPlaybackRef.current === 'on' && engineRef.current === 'spotify' && !blockedRef.current;
+    if (!whole) {
+      playQueue([target], 0, null, from);
+      return;
+    }
+
+    prime();
+    const s = sampleRef.current;
+    const request = ++requestRef.current;
+    clearStartTimer();
+    audioRef.current?.pause();
+    clipLoadedRef.current = false;
+    queueRef.current = [target];
+    setQueueState([target]);
+    moveTo(0);
+    setSource(from);
+    setCollectionKey(null);
+    missesRef.current = 0;
+    directionRef.current = 1;
+    openRef.current = true;
+    setOpen(true);
+    setMode('spotify');
+    setTrack(target);
+    setStatus('loading');
+    setNotice(null);
+    setAttribution(null);
+    setDurationMs(target.durationMs ?? 0);
+    clockRef.current = {
+      base: s ? positionAt(s, Date.now()) : 0,
+      at: performance.now(),
+      running: false,
+      duration: target.durationMs ?? 0,
+    };
+    setEdges({ hasPrev: true, hasNext: false });
+    jumped();
+
+    void (async () => {
+      try {
+        const deviceId = await spotifyDevice();
+        if (request !== requestRef.current) return;
+        const r = await fetch('/api/spotify/player/control', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'transfer', deviceId }),
+        });
+        if (request !== requestRef.current) return;
+        if (!r.ok) {
+          const code = ((await r.json().catch(() => null)) as { error?: string } | null)?.error;
+          throw failure(
+            code === 'premium_required'
+              ? 'premium'
+              : code === 'reconnect' || code === 'playback_not_enabled'
+                ? 'auth'
+                : 'other'
+          );
+        }
+      } catch (err) {
+        if (request !== requestRef.current) return;
+        const code = (err as { code?: SpotifyFailure })?.code ?? 'other';
+        if (code !== 'premium' && code !== 'unsupported' && code !== 'auth') {
+          // Worth a clean attempt next time.
+          spotifyRef.current?.player.disconnect();
+          spotifyRef.current = null;
+        }
+        fallBackToPreview(0, code);
+        return;
+      }
+      // Spotify accepted; the music arriving is reported by the SDK through
+      // player_state_changed. If that never comes, don't spin forever.
+      startTimerRef.current = setTimeout(() => {
+        if (request !== requestRef.current || modeRef.current !== 'spotify') return;
+        setStatus((st) => (st === 'loading' ? 'paused' : st));
+        setNotice((n) => n ?? 'Spotify is taking its time — press play to try again.');
+      }, 10_000);
+    })();
+    // spotifyDevice, fallBackToPreview and clearStartTimer read only refs and
+    // stable setters, so the copies captured here never go stale.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playQueue, prime, moveTo, setMode, setTrack, jumped]);
+
+  const backToQueue = useCallback(() => setKeepHere(true), []);
+  const hideElsewhere = useCallback(() => {
+    setElsewhereHidden(true);
+    setPanelOpenState(false);
+  }, []);
+  // The masthead's card shows what is audible; pressing it means "show me
+  // that" — which undoes both ways the listener may have set it aside.
+  const reveal = useCallback(() => {
+    setElsewhereHidden(false);
+    setKeepHere(false);
+    setPanelOpen(true);
+  }, [setPanelOpen]);
+
+  const elsewhereStatus: PlayerStatus = skipping ? 'loading' : elsewherePlaying || djTalking ? 'playing' : 'paused';
+  const canNameDevice = fullPlayback === 'on' && conn?.devices === false && !heardDevice;
+  const hasOwnQueue = open && !!track;
+
+  const showing = useMemo<Showing | null>(() => {
+    if (view === 'here' && track) {
+      return {
+        where: 'here',
+        track,
+        status,
+        mode,
+        durationMs,
+        hasPrev: edges.hasPrev,
+        hasNext: edges.hasNext,
+        canControl: true,
+        device: null,
+        canNameDevice: false,
+        source,
+        djTalking: false,
+        hasOwnQueue: false,
+        positionEpoch,
+        getPosition,
+        toggle,
+        next,
+        prev,
+        seek,
+        bringHere: nothing,
+        backToQueue: nothing,
+        close,
+      };
+    }
+    if (view === 'elsewhere' && elsewhereTrack) {
+      return {
+        where: 'elsewhere',
+        track: elsewhereTrack,
+        status: elsewhereStatus,
+        mode: 'spotify',
+        durationMs: elsewhereTrack.durationMs ?? 0,
+        hasPrev: true,
+        hasNext: true,
+        canControl: canControlElsewhere,
+        device: heardDevice,
+        canNameDevice,
+        source: elsewhereSource,
+        djTalking,
+        hasOwnQueue,
+        positionEpoch: elsewhereEpoch,
+        getPosition: getElsewherePosition,
+        toggle: toggleElsewhere,
+        next: nextElsewhere,
+        prev: prevElsewhere,
+        seek: seekElsewhere,
+        bringHere,
+        backToQueue,
+        close: hideElsewhere,
+      };
+    }
+    return null;
+  }, [
+    view, track, status, mode, durationMs, edges, source, positionEpoch, getPosition, toggle, next, prev, seek, close,
+    elsewhereTrack, elsewhereStatus, canControlElsewhere, heardDevice, canNameDevice, elsewhereSource, djTalking,
+    hasOwnQueue, elsewhereEpoch, getElsewherePosition, toggleElsewhere, nextElsewhere, prevElsewhere, seekElsewhere,
+    bringHere, backToQueue, hideElsewhere,
+  ]);
+
+  // What can be heard right now, for the masthead: this page's player while
+  // it plays; otherwise another device, once it is clear that the report
+  // isn't an echo of something that has just stopped here.
+  const settled = feed.at - hereStoppedAtRef.current > SETTLE_MS;
+  const audibleElsewhere = !hereBusy && !!elsewhereTrack && !own && settled && (elsewherePlaying || djTalking);
+  const audible = useMemo<AudibleValue>(() => {
+    if (hereBusy && track) {
+      return {
+        audible: { where: 'here', track, mode, durationMs, device: null, djTalking: false, positionEpoch, getPosition },
+        reveal,
+      };
+    }
+    if (audibleElsewhere && elsewhereTrack) {
+      return {
+        audible: {
+          where: 'elsewhere',
+          track: elsewhereTrack,
+          mode: 'spotify',
+          durationMs: elsewhereTrack.durationMs ?? 0,
+          device: heardDevice,
+          djTalking,
+          positionEpoch: elsewhereEpoch,
+          getPosition: getElsewherePosition,
+        },
+        reveal,
+      };
+    }
+    return { audible: null, reveal };
+  }, [
+    hereBusy, track, mode, durationMs, positionEpoch, getPosition, reveal, audibleElsewhere, elsewhereTrack,
+    heardDevice, djTalking, elsewhereEpoch, getElsewherePosition,
+  ]);
 
   // Stop the music if the provider ever unmounts (sign-out reloads the page,
   // so in practice this is hot-reload hygiene).
@@ -1024,8 +1598,12 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   // control they reached with the keyboard. A button that only has focus
   // because it was just clicked doesn't count; without that exception,
   // pressing Space after clicking "next" would skip again instead of pausing.
+  // It acts on whatever the bar is showing; for another device that the
+  // listener can't control from here, Space is left alone.
+  const spaceToggle =
+    view === 'here' ? toggle : view === 'elsewhere' && canControlElsewhere ? toggleElsewhere : null;
   useEffect(() => {
-    if (!open) return;
+    if (!spaceToggle) return;
     function claims(e: KeyboardEvent): boolean {
       if (e.code !== 'Space' || e.ctrlKey || e.metaKey || e.altKey) return false;
       const el = e.target as HTMLElement | null;
@@ -1037,7 +1615,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     function onKeyDown(e: KeyboardEvent) {
       if (!claims(e)) return;
       e.preventDefault();
-      if (!e.repeat) toggle();
+      if (!e.repeat) spaceToggle!();
     }
     // Buttons act on Space when the key comes back up, so that has to be
     // swallowed too or the clicked button would fire as well.
@@ -1050,7 +1628,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [open, toggle]);
+  }, [spaceToggle]);
 
   // Lock-screen / media-key integration for previews. (Spotify's player
   // registers its own.)
@@ -1075,10 +1653,11 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
   // Tell the stylesheet the bar is up, so the page leaves room for it — and
   // likewise the panel, which takes a column of its own on wide screens.
+  const barUp = showing !== null;
   useEffect(() => {
-    document.documentElement.dataset.player = open ? 'on' : 'off';
-    document.documentElement.dataset.panel = open && panelOpen ? 'on' : 'off';
-  }, [open, panelOpen]);
+    document.documentElement.dataset.player = barUp ? 'on' : 'off';
+    document.documentElement.dataset.panel = barUp && panelOpen ? 'on' : 'off';
+  }, [barUp, panelOpen]);
 
   const value = useMemo<PlayerContextValue>(
     () => ({
@@ -1124,18 +1703,41 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     ]
   );
 
-  return <PlayerContext.Provider value={value}>{children}</PlayerContext.Provider>;
+  return (
+    <PlayerContext.Provider value={value}>
+      <ShowingContext.Provider value={showing}>
+        <AudibleContext.Provider value={audible}>{children}</AudibleContext.Provider>
+      </ShowingContext.Provider>
+    </PlayerContext.Provider>
+  );
 }
 
-/** Current position in ms, refreshed a few times a second while playing. */
+/**
+ * The position, in ms, of whatever the bar is showing — this page's player
+ * or another device — refreshed a few times a second while it plays.
+ */
 export function usePlayerPosition(): number {
-  const { getPosition, status, positionEpoch } = usePlayer();
+  return usePositionOf(useNowShowing());
+}
+
+/** The same for anything that can say where it has got to. */
+export function usePositionOf(
+  target: { getPosition: () => number; positionEpoch: number; status?: PlayerStatus } | null
+): number {
   const [position, setPosition] = useState(0);
+  const getPosition = target?.getPosition;
+  const epoch = target?.positionEpoch;
+  // Something with no status of its own (what is audible) is always moving.
+  const moving = !!target && (target.status ?? 'playing') === 'playing';
   useEffect(() => {
+    if (!getPosition) {
+      setPosition(0);
+      return;
+    }
     setPosition(getPosition());
-    if (status !== 'playing') return;
+    if (!moving) return;
     const id = setInterval(() => setPosition(getPosition()), 250);
     return () => clearInterval(id);
-  }, [getPosition, status, positionEpoch]);
+  }, [getPosition, moving, epoch]);
   return position;
 }

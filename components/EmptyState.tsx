@@ -69,8 +69,8 @@ export function SignInPrompt({ action }: SignInPromptProps) {
 //
 // Shown where a page has no listening to draw on: no Spotify connection and
 // nothing imported. Spotify is the quick way in, but not the only one —
-// Apple Music and YouTube Music history can be imported on /sources — so the
-// prompt offers both, unless the page it stands in for really is about
+// Apple Music history can be imported on /sources — so the prompt offers
+// both, unless the page it stands in for really is about
 // Spotify (the playlist pages), which says so with `spotifyOnly`.
 
 interface ConnectSpotifyPromptProps {
@@ -164,7 +164,7 @@ export function ConnectSpotifyPrompt({ onConnect, spotifyOnly = false }: Connect
         <p style={{ fontFamily: 'var(--font-sans)', fontSize: 13, color: 'var(--muted)', maxWidth: '52ch', lineHeight: 1.5 }}>
           Listen somewhere else?{' '}
           <a href="/sources" style={{ color: 'var(--ink)' }}>
-            Bring in your Apple Music or YouTube Music history
+            Bring in your Apple Music history
           </a>{' '}
           instead — no Spotify account needed.
         </p>

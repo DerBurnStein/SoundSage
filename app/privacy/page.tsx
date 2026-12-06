@@ -68,14 +68,11 @@ export default function PrivacyPage() {
           each was played). The file itself is read once and not kept.
         </p>
         <p>
-          If you import your Apple Music or YouTube Music history, the
-          file you choose is read by your own browser and never uploaded.
-          Only the plays found in it are sent to us and stored: track,
-          artist, album, time, and how long each was played where the
-          file says. Google&apos;s file lists every YouTube video you have
-          watched; everything in it that isn&apos;t music stays on your
-          device. You can remove an import&apos;s plays at any time from
-          the Sources page.
+          If you import your Apple Music history, the file you choose is
+          read by your own browser and never uploaded. Only the plays
+          found in it are sent to us and stored: track, artist, album,
+          time, and how long each was played where the file says. You can
+          remove an import&apos;s plays at any time from the Sources page.
         </p>
         <p>
           We also store the timezone your browser reports, so that
@@ -153,8 +150,8 @@ export default function PrivacyPage() {
           </li>
           <li>
             <strong>Spotify (identifying imported tracks)</strong> — a
-            track imported from Apple Music or YouTube Music arrives as a
-            title and an artist. To give it artwork and file it with the
+            track imported from Apple Music arrives as a title and an
+            artist. To give it artwork and file it with the
             rest of your listening, we look it up in Spotify&apos;s
             catalogue by that title and artist. Nothing about you is
             sent, and no Spotify account is needed.
@@ -186,8 +183,13 @@ export default function PrivacyPage() {
             and streams the music; to work, it is given a short-lived
             Spotify access token in your browser. Tracks played this way
             are ordinary Spotify plays and appear in your history like
-            any others. You can turn it off again by disconnecting and
-            reconnecting Spotify.
+            any others. The same permission lets the player&apos;s
+            buttons pause, skip, seek or move music that is playing on
+            another of your devices — only when you press them — and
+            lets Spotify tell us which device that is, so the page can
+            say so. The device&apos;s name is shown to you and not
+            stored. You can turn all of this off again by disconnecting
+            and reconnecting Spotify.
           </li>
         </ul>
       </Section>

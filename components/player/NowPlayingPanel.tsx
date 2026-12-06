@@ -25,9 +25,16 @@ import { activeLineIndex, type LyricLine } from '@/lib/lyrics-parse';
 import type { Lyrics } from '@/lib/lyrics';
 import type { TrackInfo } from '@/lib/track-info';
 import type { Credits, CreditGroup } from '@/lib/credits';
-import { PANEL_DOCKED_QUERY, usePlayer, usePlayerPosition, type PlayerTrack } from './PlayerProvider';
+import {
+  PANEL_DOCKED_QUERY,
+  useNowShowing,
+  usePlayer,
+  usePlayerPosition,
+  type PlayerTrack,
+  type Showing,
+} from './PlayerProvider';
 import { PauseIcon, PlayIcon, Spinner, usePlay } from './PlayCover';
-import { Scrubber, SkipIcon, CloseIcon } from './PlayerBar';
+import { Scrubber, SkipIcon, CloseIcon, placeLine } from './PlayerBar';
 import { useArtworkTint } from './useArtworkTint';
 
 async function getJson<T>(url: string): Promise<T> {
@@ -37,12 +44,14 @@ async function getJson<T>(url: string): Promise<T> {
 }
 
 export function NowPlayingPanel() {
-  const player = usePlayer();
-  const { track, open, panelOpen, setPanelOpen } = player;
+  const { panelOpen, setPanelOpen } = usePlayer();
+  // Whatever the bar is about: this page's player, or another device.
+  const now = useNowShowing();
+  const track = now?.track;
   const tint = useArtworkTint(track?.imageUrl);
   const panelRef = useRef<HTMLElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
-  const showing = open && panelOpen && !!track;
+  const showing = !!now && panelOpen;
 
   // As a sheet over the page, the panel takes the keyboard when it opens
   // and gives it back to the button that opened it when it closes. Docked
@@ -84,7 +93,7 @@ export function NowPlayingPanel() {
     scrollRef.current?.scrollTo({ top: 0 });
   }, [trackId]);
 
-  if (!showing || !track) return null;
+  if (!showing || !now || !track) return null;
 
   return (
     <>
@@ -94,20 +103,21 @@ export function NowPlayingPanel() {
         ref={panelRef}
         className="np-panel"
         aria-label="Now playing"
+        data-where={now.where}
         style={tintVariables(tint) as React.CSSProperties}
       >
         <header className="np-head">
           <div className="np-head-text">
             <span className="np-kicker">Now playing</span>
-            {player.source && (
+            {now.source && (
               <span className="np-source">
                 from{' '}
-                {player.source.href ? (
-                  <Link href={player.source.href} className="quiet-link">
-                    {player.source.label}
+                {now.source.href ? (
+                  <Link href={now.source.href} className="quiet-link">
+                    {now.source.label}
                   </Link>
                 ) : (
-                  player.source.label
+                  now.source.label
                 )}
               </span>
             )}
@@ -125,9 +135,9 @@ export function NowPlayingPanel() {
         </header>
 
         <div ref={scrollRef} className="np-scroll">
-          <Sleeve track={track} />
-          <PhoneTransport />
-          <Details track={track} />
+          <Sleeve now={now} />
+          <PhoneTransport now={now} />
+          <Details now={now} />
         </div>
       </aside>
     </>
@@ -136,8 +146,9 @@ export function NowPlayingPanel() {
 
 // ─── Sleeve and title ───────────────────────────────────────────────────────
 
-function Sleeve({ track }: { track: PlayerTrack }) {
-  const { mode, attribution } = usePlayer();
+function Sleeve({ now }: { now: Showing }) {
+  const { attribution } = usePlayer();
+  const { track, mode, where } = now;
   const cover = sizedImage(track.imageUrl, 340);
   return (
     <div className="np-sleeve">
@@ -155,40 +166,54 @@ function Sleeve({ track }: { track: PlayerTrack }) {
         </SpotifyLink>
       </h2>
       <div className="np-artist">{track.artist}</div>
-      <div className="np-mode" data-mode={mode}>
-        {mode === 'spotify'
-          ? 'Full track · Spotify'
-          : `30-second preview${attribution ? ` · ${attribution.label}` : ''}`}
+      {/* Where the music is coming out, then how. */}
+      <div className="np-mode" data-mode={mode} data-where={where}>
+        {placeLine(now)}
+        {where === 'elsewhere'
+          ? ' · outside SoundSage'
+          : mode === 'spotify'
+            ? ' · Full track · Spotify'
+            : ` · 30-second preview${attribution ? ` · ${attribution.label}` : ''}`}
       </div>
+      {where === 'elsewhere' && (
+        <button type="button" className="np-wide-btn np-here-btn" onClick={now.bringHere}>
+          <PlayIcon size={13} />
+          {now.canControl ? 'Listen here instead' : 'Play it here'}
+        </button>
+      )}
     </div>
   );
 }
 
 /** Scrubber and transport for phones, where the docked bar has no room for them. */
-function PhoneTransport() {
-  const player = usePlayer();
-  const playing = player.status === 'playing';
+function PhoneTransport({ now }: { now: Showing }) {
+  const playing = now.status === 'playing';
   return (
     <div className="np-transport">
       <Scrubber />
-      <div className="np-transport-buttons">
-        <button type="button" className="player-btn" onClick={player.prev} disabled={!player.hasPrev} aria-label="Previous track">
-          <SkipIcon back />
-        </button>
-        <button type="button" className="player-btn player-btn-main" onClick={player.toggle} aria-label={playing ? 'Pause' : 'Play'}>
-          {player.status === 'loading' ? <Spinner size={18} /> : playing ? <PauseIcon size={18} /> : <PlayIcon size={18} />}
-        </button>
-        <button type="button" className="player-btn" onClick={player.next} disabled={!player.hasNext} aria-label="Next track">
-          <SkipIcon />
-        </button>
-      </div>
+      {/* Another device that can't be steered from here has no transport to
+          offer; the sleeve's "Play it here" is the one thing to press. */}
+      {now.canControl && (
+        <div className="np-transport-buttons">
+          <button type="button" className="player-btn" onClick={now.prev} disabled={!now.hasPrev} aria-label="Previous track">
+            <SkipIcon back />
+          </button>
+          <button type="button" className="player-btn player-btn-main" onClick={now.toggle} aria-label={playing ? 'Pause' : 'Play'}>
+            {now.status === 'loading' ? <Spinner size={18} /> : playing ? <PauseIcon size={18} /> : <PlayIcon size={18} />}
+          </button>
+          <button type="button" className="player-btn" onClick={now.next} disabled={!now.hasNext} aria-label="Next track">
+            <SkipIcon />
+          </button>
+        </div>
+      )}
     </div>
   );
 }
 
 // ─── The cards ──────────────────────────────────────────────────────────────
 
-function Details({ track }: { track: PlayerTrack }) {
+function Details({ now }: { now: Showing }) {
+  const { track } = now;
   const info = useQuery<TrackInfo>({
     queryKey: ['player-info', track.id],
     queryFn: () => getJson<TrackInfo>(`/api/player/info?id=${encodeURIComponent(track.id)}`),
@@ -198,12 +223,15 @@ function Details({ track }: { track: PlayerTrack }) {
 
   return (
     <>
-      <LyricsCard trackId={track.id} />
+      {/* The Sage's word on the set that is on, when the queue is a programme. */}
+      {now.where === 'here' && <SageCard />}
+      <LyricsCard trackId={track.id} now={now} />
       <AlmanacCard info={info.data} loading={info.isLoading} />
       <AboutCard info={info.data} track={track} />
       <CreditsCard trackId={track.id} info={info.data} fallbackArtist={track.artist} />
       <ArtistCard info={info.data} />
-      <UpNext />
+      {/* The queue is this page's own; what another device has lined up isn't known here. */}
+      {now.where === 'here' && <UpNext />}
     </>
   );
 }
@@ -237,10 +265,34 @@ function Card({
   );
 }
 
+// ─── From the Sage ──────────────────────────────────────────────────────────
+
+/**
+ * While the Sage's programme plays (components/listen/Programme.tsx), the
+ * introduction to the set that is on: which set it is, and why these songs.
+ * It is the nearest thing here to a DJ speaking between records.
+ */
+function SageCard() {
+  const { source, index } = usePlayer();
+  const sets = source?.sets;
+  if (!sets || sets.length === 0) return null;
+  const at = sets.findIndex((s) => index >= s.from && index < s.from + s.count);
+  const set = at >= 0 ? sets[at] : undefined;
+  if (!set) return null;
+  return (
+    <Card kanji="番" title="From the Sage">
+      <p className="np-sage-set">
+        Set {at + 1} of {sets.length} · {set.title}
+      </p>
+      <p className="np-sage-note">{set.note}</p>
+    </Card>
+  );
+}
+
 // ─── Lyrics ─────────────────────────────────────────────────────────────────
 
-function LyricsCard({ trackId }: { trackId: string }) {
-  const { mode } = usePlayer();
+function LyricsCard({ trackId, now }: { trackId: string; now: Showing }) {
+  const { mode } = now;
   const [expanded, setExpanded] = useState(false);
   const { data, isLoading, isError } = useQuery<Lyrics>({
     queryKey: ['player-lyrics', trackId],
@@ -278,7 +330,7 @@ function LyricsCard({ trackId }: { trackId: string }) {
       ) : found ? (
         <>
           {following ? (
-            <FollowingLyrics lines={data!.lines} expanded={expanded} />
+            <FollowingLyrics lines={data!.lines} expanded={expanded} onSeek={now.canControl ? now.seek : null} />
           ) : (
             <StillLyrics lines={data!.lines} expanded={expanded} />
           )}
@@ -330,9 +382,20 @@ function LineClock({ lines, onLine }: { lines: LyricLine[]; onLine: (index: numb
   return null;
 }
 
-/** Timed lyrics that keep pace with the track. Click a line to jump to it. */
-function FollowingLyrics({ lines, expanded }: { lines: LyricLine[]; expanded: boolean }) {
-  const { seek } = usePlayer();
+/**
+ * Timed lyrics that keep pace with the track. Click a line to jump to it —
+ * where jumping is possible: music on another device that can't be steered
+ * from here (`onSeek` null) is only followed.
+ */
+function FollowingLyrics({
+  lines,
+  expanded,
+  onSeek,
+}: {
+  lines: LyricLine[];
+  expanded: boolean;
+  onSeek: ((ms: number) => void) | null;
+}) {
   const [active, setActive] = useState(-1);
   const boxRef = useRef<HTMLDivElement>(null);
   const lastScrollByHand = useRef(0);
@@ -392,17 +455,19 @@ function FollowingLyrics({ lines, expanded }: { lines: LyricLine[]; expanded: bo
             data-state={i === active ? 'now' : i < active ? 'past' : 'next'}
             data-gap={line.text ? undefined : 'true'}
           >
-            {line.text ? (
+            {!line.text ? (
+              '♪'
+            ) : onSeek ? (
               <button
                 type="button"
                 className="np-line-btn"
-                onClick={() => line.t != null && seek(line.t)}
+                onClick={() => line.t != null && onSeek(line.t)}
                 title={`Jump to ${formatClock(line.t ?? 0)}`}
               >
                 {line.text}
               </button>
             ) : (
-              '♪'
+              line.text
             )}
           </p>
         ))}

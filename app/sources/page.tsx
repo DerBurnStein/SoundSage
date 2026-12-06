@@ -1,6 +1,6 @@
 // SoundSage — Sources (/sources)
 // Where a listener's plays come from and how to bring more in: connect
-// Spotify, or import Apple Music and YouTube Music history from a file.
+// Spotify, or import Apple Music history from a file.
 // Someone who uses neither Spotify nor this page has nothing to look at, so
 // the "nothing here yet" prompts across the site point here.
 
@@ -26,7 +26,7 @@ export default async function SourcesPage() {
         backLabel="Back to Listen"
         kicker="Sources"
         title="Where your listening comes from"
-        subtitle="Spotify is written down as you play. Apple Music and YouTube Music can be brought in from the history those services will send you."
+        subtitle="Spotify is written down as you play. Apple Music can be brought in from the history Apple will send you."
       />
       <SourcesManager />
     </>

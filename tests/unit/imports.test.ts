@@ -18,7 +18,24 @@ import {
   type MatchCandidate,
 } from '@/lib/imports/match';
 import { aliasFor, isAliasSql } from '@/lib/imports/alias';
-import { serviceOfSource } from '@/lib/imports/types';
+import { IMPORT_SERVICES, OFFERED_IMPORTS, isOffered, serviceOfSource } from '@/lib/imports/types';
+
+// ─── What is on offer ───────────────────────────────────────────────────────
+
+describe('which imports are offered', () => {
+  it('offers Apple Music and holds YouTube Music back', () => {
+    expect(isOffered('apple_music')).toBe(true);
+    expect(isOffered('youtube_music')).toBe(false);
+  });
+
+  it('only offers services the importer can read', () => {
+    for (const service of OFFERED_IMPORTS) expect(IMPORT_SERVICES).toContain(service);
+  });
+
+  it('still names where plays came from when their service is switched off', () => {
+    expect(serviceOfSource('youtube_music_takeout')).toBe('YouTube Music');
+  });
+});
 
 // ─── Readers ────────────────────────────────────────────────────────────────
 
