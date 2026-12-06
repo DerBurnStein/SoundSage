@@ -65,13 +65,20 @@ export function SignInPrompt({ action }: SignInPromptProps) {
   );
 }
 
-// ─── Signed in, but no Spotify connection ────────────────────────────────────
+// ─── Signed in, but nothing to show yet ──────────────────────────────────────
+//
+// Shown where a page has no listening to draw on: no Spotify connection and
+// nothing imported. Spotify is the quick way in, but not the only one —
+// Apple Music and YouTube Music history can be imported on /sources — so the
+// prompt offers both, unless the page it stands in for really is about
+// Spotify (the playlist pages), which says so with `spotifyOnly`.
 
 interface ConnectSpotifyPromptProps {
   onConnect?: () => void;
+  spotifyOnly?: boolean;
 }
 
-export function ConnectSpotifyPrompt({ onConnect }: ConnectSpotifyPromptProps) {
+export function ConnectSpotifyPrompt({ onConnect, spotifyOnly = false }: ConnectSpotifyPromptProps) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
 
@@ -126,7 +133,7 @@ export function ConnectSpotifyPrompt({ onConnect }: ConnectSpotifyPromptProps) {
       </div>
       <Caps>Connect a source</Caps>
       <Display size="clamp(30px, 4.4vw, 42px)" weight={500} style={{ maxWidth: '24ch', lineHeight: 1.05 }}>
-        Connect Spotify to begin.
+        {spotifyOnly ? 'Connect Spotify to see your playlists.' : 'Connect Spotify to begin.'}
       </Display>
       <p
         style={{
@@ -151,6 +158,15 @@ export function ConnectSpotifyPrompt({ onConnect }: ConnectSpotifyPromptProps) {
       {failed && (
         <p role="alert" style={{ fontFamily: 'var(--font-sans)', fontSize: 13, color: 'var(--ember)' }}>
           Couldn’t reach Spotify just now. Give it another try in a moment.
+        </p>
+      )}
+      {!spotifyOnly && (
+        <p style={{ fontFamily: 'var(--font-sans)', fontSize: 13, color: 'var(--muted)', maxWidth: '52ch', lineHeight: 1.5 }}>
+          Listen somewhere else?{' '}
+          <a href="/sources" style={{ color: 'var(--ink)' }}>
+            Bring in your Apple Music or YouTube Music history
+          </a>{' '}
+          instead — no Spotify account needed.
         </p>
       )}
     </section>

@@ -1,12 +1,14 @@
 // SoundSage — home
 // Three different pages live at "/", depending on who is asking:
 //   • a visitor with no session — the landing page;
-//   • signed in but not connected to Spotify — the prompt to connect;
+//   • signed in with nothing to listen from yet (no Spotify connection, no
+//     imported history) — the prompt to connect or import;
 //   • everyone else, including the demo — the Listen page.
 // The almanac's overview, which used to be here, is at /overview.
 
 import type { Metadata } from 'next';
 import { auth } from '@/lib/auth';
+import { hasAnyPlays } from '@/lib/import-plays';
 import { getSpotifyConnection } from '@/lib/page-data';
 import { Landing } from '@/components/Landing';
 import { MotifRail } from '@/components/motif/MotifRail';
@@ -26,8 +28,10 @@ export default async function HomePage() {
   const session = await auth();
   if (!session) return <Landing />;
 
+  // The Listen page needs something to play from: a Spotify connection, or
+  // history imported from another service (see /sources).
   const conn = await getSpotifyConnection(session.userId);
-  if (!conn.connected) {
+  if (!conn.connected && !(await hasAnyPlays(session.userId))) {
     return (
       <>
         <MotifRail tab="listen" />

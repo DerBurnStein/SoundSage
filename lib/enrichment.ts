@@ -16,6 +16,9 @@
 //     filling in even when nobody has the page open.
 //
 // Phases, in priority order:
+//   M. identify tracks imported from other services (Apple Music, YouTube
+//      Music) in the catalogue, and move their plays onto the catalogue
+//      track — see lib/import-plays.ts for why they arrive without one;
 //   A. make sure every artist referenced by a played track has a row;
 //   B. resolve placeholder artists created by history imports to their real
 //      Spotify ids (one track lookup settles an artist everywhere);
@@ -32,13 +35,20 @@ import { PLACEHOLDER_ARTIST_PREFIX, placeholderArtistId } from './artist-ids';
 import {
   getAppAccessToken,
   spotifyGet,
+  spotifyTry,
   SpotifyRateLimitError,
   type SpotifyTrackDetails,
   type SpotifyArtistDetails,
 } from './spotify';
+import { upsertTracks, type TrackWrite } from './catalog-write';
+import { trackFromSpotify, type SpPaging, type SpTrack } from './library-map';
+import { catalogueQueries, pickCatalogueMatch, type MatchCandidate, type MatchTarget } from './imports/match';
+import { isAliasSql } from './import-plays';
 import logger from './logger';
 
 export interface EnrichmentResult {
+  /** Imported tracks settled in this batch: identified in the catalogue, or looked for and not found. */
+  imports: number;
   /** Artists whose genres were settled in this batch. */
   genres: number;
   /** Placeholder artists resolved to real Spotify artists. */
@@ -76,7 +86,8 @@ export async function enrichLibrary(options: EnrichOptions = {}): Promise<Enrich
   ]);
 
   const remaining = await countRemaining(userId).catch(() => 0);
-  const changed = genres + spotify.artistsResolved + spotify.artistImages + spotify.tracks;
+  const changed =
+    genres + spotify.imports + spotify.artistsResolved + spotify.artistImages + spotify.tracks;
   const result: EnrichmentResult = { ...spotify, genres, remaining, progress: changed };
 
   if (changed > 0) {
@@ -194,8 +205,8 @@ async function runPool<T>(
 async function runSpotifyLane(
   userId: string | undefined,
   deadline: number
-): Promise<Pick<EnrichmentResult, 'artistsResolved' | 'artistImages' | 'tracks'>> {
-  const out = { artistsResolved: 0, artistImages: 0, tracks: 0 };
+): Promise<Pick<EnrichmentResult, 'imports' | 'artistsResolved' | 'artistImages' | 'tracks'>> {
+  const out = { imports: 0, artistsResolved: 0, artistImages: 0, tracks: 0 };
 
   let token: string;
   try {
@@ -207,7 +218,11 @@ async function runSpotifyLane(
     return out;
   }
 
-  out.artistsResolved = await resolvePlaceholderArtists(userId, token, deadline);
+  // Imports first: until a track is identified it has no artwork, no real
+  // artist and no genre, so everything after depends on this. It gets most
+  // of the batch but not all of it, so a big import can't starve the rest.
+  out.imports = await matchImportedTracks(userId, token, Math.min(deadline, Date.now() + 14_000));
+  if (Date.now() < deadline) out.artistsResolved = await resolvePlaceholderArtists(userId, token, deadline);
   if (Date.now() < deadline) out.artistImages = await fillArtistImages(userId, token, deadline);
   if (Date.now() < deadline) out.tracks = await fillTrackMetadata(userId, token, deadline);
   return out;
@@ -269,7 +284,8 @@ async function resolvePlaceholderArtists(
         JOIN tracks t ON t.id = e."trackId"
         CROSS JOIN LATERAL UNNEST(t."artistIds") AS u(artist_id)
         WHERE u.artist_id LIKE '${PLACEHOLDER_ARTIST_PREFIX}%'
-          AND t."imageUrl" IS DISTINCT FROM '' ${scope}
+          AND t."imageUrl" IS DISTINCT FROM ''
+          AND NOT ${isAliasSql('t.id')} ${scope}
         GROUP BY u.artist_id, t.id
       ) c
       ORDER BY c.placeholder, c.plays DESC
@@ -363,6 +379,7 @@ async function fillTrackMetadata(
     ) p ON p."trackId" = t.id
     WHERE (t."imageUrl" IS NULL OR t."durationMs" IS NULL)
       AND t.id NOT LIKE 'seed\\_%'
+      AND NOT ${isAliasSql('t.id')}
     ORDER BY p.plays DESC
     LIMIT 150`;
   const rows = userId
@@ -379,6 +396,182 @@ async function fillTrackMetadata(
     await writeTrack(track);
     return true;
   });
+}
+
+// ─── Phase M: identifying imported tracks ───────────────────────────────────
+
+interface ProvisionalRow {
+  id: string;
+  name: string;
+  artistNames: string[];
+  albumName: string | null;
+  durationMs: number | null;
+}
+
+/** How long a "looked, found nothing" verdict stands before the track is looked for again. */
+const REMATCH_AFTER_DAYS = 45;
+
+/**
+ * Moves plays filed under a provisional id onto the catalogue track it has
+ * been identified as, for every listener at once — an alias means the same
+ * track whoever imported it. A play that already exists on the catalogue
+ * track at the same instant is a duplicate and is dropped.
+ */
+async function adoptAlias(alias: string, trackId: string): Promise<void> {
+  await db.$transaction([
+    db.$executeRawUnsafe(
+      `UPDATE listening_events e SET "trackId" = $2
+       WHERE e."trackId" = $1
+         AND NOT EXISTS (
+           SELECT 1 FROM listening_events d
+           WHERE d."userId" = e."userId" AND d."trackId" = $2 AND d."playedAt" = e."playedAt"
+         )`,
+      alias,
+      trackId
+    ),
+    db.$executeRawUnsafe(`DELETE FROM listening_events WHERE "trackId" = $1`, alias),
+    db.$executeRawUnsafe(
+      `INSERT INTO track_aliases (alias, "trackId", "checkedAt") VALUES ($1, $2, now())
+       ON CONFLICT (alias) DO UPDATE SET "trackId" = EXCLUDED."trackId", "checkedAt" = now()`,
+      alias,
+      trackId
+    ),
+  ]);
+}
+
+async function recordNoMatch(alias: string): Promise<void> {
+  await db.$executeRawUnsafe(
+    `INSERT INTO track_aliases (alias, "trackId", "checkedAt") VALUES ($1, NULL, now())
+     ON CONFLICT (alias) DO UPDATE SET "checkedAt" = now()`,
+    alias
+  );
+}
+
+/**
+ * Catalogue tracks already on file under exactly this title — most of what
+ * someone imports from one service they have also played on another, and
+ * recognising those costs no request at all.
+ */
+async function knownByTitle(title: string): Promise<MatchCandidate[]> {
+  return db.$queryRawUnsafe<MatchCandidate[]>(
+    `SELECT id, name, "artistNames", "albumName", NULLIF("durationMs", 0) AS "durationMs"
+     FROM tracks
+     WHERE lower(name) = lower($1) AND id ~ '^[A-Za-z0-9]{22}$'
+     LIMIT 25`,
+    title
+  );
+}
+
+/** One catalogue search. Null when it couldn't be made (as opposed to finding nothing). */
+async function searchCatalogue(query: string, token: string): Promise<TrackWrite[] | null> {
+  await spendSpotifyCall();
+  const res = await spotifyTry<{ tracks?: SpPaging<SpTrack> }>(
+    `/search?q=${encodeURIComponent(query)}&type=track&limit=8`,
+    token,
+    6000
+  );
+  if (res.status === 429) throw new SpotifyRateLimitError('search rate limited');
+  if (!res.data) return null;
+  return (res.data.tracks?.items ?? [])
+    .map((t) => trackFromSpotify(t))
+    .filter((t): t is TrackWrite => t !== null);
+}
+
+/**
+ * Phase M. Works through imported tracks, most-played first, deciding which
+ * catalogue track each one is (lib/imports/match.ts makes the judgement).
+ * Returns how many were settled — identified, or looked for and not found.
+ */
+async function matchImportedTracks(
+  userId: string | undefined,
+  token: string,
+  deadline: number
+): Promise<number> {
+  const mine = userId ? `AND e."userId" = $1` : '';
+  const args = userId ? [userId] : [];
+
+  // Stragglers first: plays filed under an alias that has since been
+  // identified (an import running while the track was being matched).
+  const stragglers = await db.$queryRawUnsafe<{ alias: string; trackId: string }[]>(
+    `SELECT DISTINCT a.alias, a."trackId"
+     FROM listening_events e
+     JOIN track_aliases a ON a.alias = e."trackId"
+     WHERE a."trackId" IS NOT NULL ${mine}
+     LIMIT 200`,
+    ...args
+  );
+  for (const s of stragglers) await adoptAlias(s.alias, s.trackId).catch(() => undefined);
+
+  const rows = await db.$queryRawUnsafe<ProvisionalRow[]>(
+    `SELECT t.id, t.name, t."artistNames", t."albumName", NULLIF(t."durationMs", 0) AS "durationMs"
+     FROM tracks t
+     JOIN (
+       SELECT e."trackId", COUNT(*)::int AS plays
+       FROM listening_events e
+       WHERE ${isAliasSql('e."trackId"')} ${mine}
+       GROUP BY e."trackId"
+     ) p ON p."trackId" = t.id
+     LEFT JOIN track_aliases a ON a.alias = t.id
+     WHERE a.alias IS NULL
+        OR (a."trackId" IS NULL AND a."checkedAt" < now() - interval '${REMATCH_AFTER_DAYS} days')
+     ORDER BY p.plays DESC, t.id
+     LIMIT 150`,
+    ...args
+  );
+  if (rows.length === 0) return stragglers.length;
+
+  const settled = await runPool(rows, 3, deadline, async (row) => {
+    const target: MatchTarget = {
+      title: row.name,
+      artists: row.artistNames,
+      album: row.albumName,
+      durationMs: row.durationMs,
+    };
+
+    const local = pickCatalogueMatch(target, await knownByTitle(row.name));
+    if (local) {
+      await adoptAlias(row.id, local.id);
+      return true;
+    }
+
+    let answered = true;
+    for (const query of catalogueQueries(target)) {
+      const found = await searchCatalogue(query, token);
+      if (found === null) {
+        answered = false;
+        break;
+      }
+      const hit = pickCatalogueMatch(
+        target,
+        found.map((w) => ({
+          id: w.id,
+          name: w.name,
+          artistNames: w.artistNames,
+          albumName: w.albumName,
+          durationMs: w.durationMs,
+        }))
+      );
+      if (hit) {
+        const write = found.find((w) => w.id === hit.id)!;
+        // The catalogue track, in full, before any play points at it.
+        await upsertTracks([write]);
+        await db.artist.createMany({
+          data: write.artistIds
+            .map((id, i) => ({ id, name: write.artistNames[i] ?? '' }))
+            .filter((a) => a.id && a.name),
+          skipDuplicates: true,
+        });
+        await adoptAlias(row.id, write.id);
+        return true;
+      }
+    }
+    // Only "the catalogue was asked and doesn't have it" is a verdict; a
+    // search that couldn't be made leaves the track for the next batch.
+    if (!answered) return false;
+    await recordNoMatch(row.id);
+    return true;
+  });
+  return settled + stragglers.length;
 }
 
 // ─── Lane 2: genres (phase C) ───────────────────────────────────────────────
@@ -434,20 +627,31 @@ async function countRemaining(userId?: string): Promise<number> {
         WHERE a."genresSynced" = false) AS genres,
       (SELECT COUNT(*)::int FROM artists a JOIN played p ON p.artist_id = a.id
         WHERE a."imageUrl" IS NULL AND a.id NOT LIKE '${PLACEHOLDER_ARTIST_PREFIX}%') AS images,
-      (SELECT COUNT(*)::int FROM played p
-        WHERE p.artist_id LIKE '${PLACEHOLDER_ARTIST_PREFIX}%') AS placeholders,
+      -- Placeholder artists that phase B can actually settle: ones with a
+      -- played catalogue track left to look up. (An artist known only from
+      -- an import that matched nothing stays a placeholder for good, and
+      -- must not keep this count above zero forever.)
+      (SELECT COUNT(DISTINCT u.artist_id)::int
+        FROM played_tracks pt
+        JOIN tracks t ON t.id = pt.id
+        CROSS JOIN LATERAL UNNEST(t."artistIds") AS u(artist_id)
+        WHERE u.artist_id LIKE '${PLACEHOLDER_ARTIST_PREFIX}%'
+          AND t."imageUrl" IS DISTINCT FROM ''
+          AND NOT ${isAliasSql('t.id')}) AS placeholders,
       (SELECT COUNT(*)::int FROM tracks t JOIN played_tracks pt ON pt.id = t.id
         WHERE (t."imageUrl" IS NULL OR t."durationMs" IS NULL)
-          AND t.id NOT LIKE 'seed\\_%') AS tracks`;
+          AND t.id NOT LIKE 'seed\\_%'
+          AND NOT ${isAliasSql('t.id')}) AS tracks,
+      -- Imported tracks not yet looked for in the catalogue.
+      (SELECT COUNT(*)::int FROM played_tracks pt
+        LEFT JOIN track_aliases a ON a.alias = pt.id
+        WHERE ${isAliasSql('pt.id')} AND a.alias IS NULL) AS imports`;
+  type Counts = { genres: number; images: number; placeholders: number; tracks: number; imports: number };
   const [row] = userId
-    ? await db.$queryRawUnsafe<
-        { genres: number; images: number; placeholders: number; tracks: number }[]
-      >(sql, userId)
-    : await db.$queryRawUnsafe<
-        { genres: number; images: number; placeholders: number; tracks: number }[]
-      >(sql);
+    ? await db.$queryRawUnsafe<Counts[]>(sql, userId)
+    : await db.$queryRawUnsafe<Counts[]>(sql);
   if (!row) return 0;
-  return row.genres + row.images + row.placeholders + row.tracks;
+  return row.genres + row.images + row.placeholders + row.tracks + row.imports;
 }
 
 /** Cheap check used by the client to decide whether to start the loop. */

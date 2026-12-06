@@ -516,6 +516,24 @@ export function SettingsButton() {
                     </ActionButton>
                   )}
 
+                  <a
+                    href="/sources"
+                    style={{
+                      display: 'block',
+                      width: '100%',
+                      padding: '8px 10px',
+                      background: 'transparent',
+                      color: 'var(--ink)',
+                      border: '1px solid var(--rule)',
+                      fontFamily: 'var(--font-sans)',
+                      fontSize: 12,
+                      fontWeight: 500,
+                      textDecoration: 'none',
+                    }}
+                  >
+                    Sources: Apple Music, YouTube Music…
+                  </a>
+
                   {/* A plain link: the browser handles the download and the
                       server streams it. */}
                   <a

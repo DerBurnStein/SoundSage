@@ -21,6 +21,7 @@ SoundSage records what you've been listening to on Spotify and renders the patte
   1. **Synthetic data engine** (instant, marked as an estimate on the overview, replaced when real data arrives)
   2. **Spotify Extended Streaming History ZIP** (most accurate, requires ~30-day request to Spotify)
   3. **Last.fm scrobble import** — only offered while Last.fm's API accepts the app's key. As of December 2026 it answers every call with "Pro subscription required", so the option hides itself (`lastFmAvailable()`).
+- **Other services** — Apple Music and YouTube Music history imported from the files those services provide, on `/sources`; the site works without Spotify once something is imported (see *Other services* below)
 - **Demo mode** — anonymous visitors hit `/demo/start` and explore a live dashboard: a generated listener whose history is extended every few minutes, with a simulated now-playing. No Google/Spotify account required, and nothing depends on a real user's data.
 - **Landing page** for signed-out visitors, with live figures from the demo
 - **In-page player** — press play on any track, artist, album or playlist and it plays in a bar docked to the bottom of the window, which stays put as you move between tabs. Everyone (the demo included) hears 30-second previews; listeners with Spotify Premium can opt in to full tracks (see below)
@@ -235,6 +236,28 @@ Responses are mapped in `lib/library-map.ts`, which reads both of Spotify's spel
 - *From the catalogues* (a few seconds the first time each day, then cached 12 h): albums by their top artists that they have never played (Spotify's catalogue, app token), and "Because you listen to X" — artists near a favourite, minus anyone already in their history, matched back to Spotify by artist search so every suggestion is an ordinary playable track. "Near" comes from `lib/similar-artists.ts`: Deezer's related artists when Deezer answers, otherwise ListenBrainz's similar artists (found by the artist's MusicBrainz id, which is looked up once and remembered). The fallback matters in production: Deezer rations requests per IP address, and from Cloud Run's shared addresses it answers almost nothing — which is also why previews there come from Apple.
 
 Only artist names are ever sent to a catalogue; none is told whose listening prompted the question.
+
+## Other services (Apple Music, YouTube Music)
+
+The almanac is not Spotify-only: history from Apple Music and YouTube Music can be imported on `/sources`, and someone who has imported history can use the whole site without a Spotify connection (`hasAnyPlays` in `lib/import-plays.ts` is the other half of every page's "is there anything to show" check).
+
+What each service allows decided the shape of this (checked December 2026):
+
+| Service | Listening history | What is built |
+|---|---|---|
+| **Apple Music** | Apple's privacy export has every play, to the second. The API's "recently played" has no timestamps, has been dropping plays since August 2026, and needs a paid Apple Developer membership. | Import of `Apple Music Play Activity.csv` and/or `Apple Music - Play History Daily Tracks.csv` |
+| **YouTube Music** | No API at all. Google Takeout's `watch-history.json` lists every play (and every YouTube video). The Data Portability API could fetch it, but its scope is "restricted" (security assessment) — not practical here. | Import of `watch-history.json` |
+| **SoundCloud** | The API has only the last 25 plays, without timestamps; registering an app needs an Artist Pro subscription; and the API terms forbid a player that mixes SoundCloud streams with other services' content. | Nothing yet |
+
+How an import works:
+
+1. **Read in the browser** (`components/sources/useImporter.ts`, parsers in `lib/imports/`). The file is streamed through a chunked CSV / JSON reader, so a 300 MB Takeout doesn't need 300 MB of memory, and the non-music part of someone's YouTube history never leaves their machine. Apple's columns are found by name from the names they have gone by; YouTube's "Watched …" wrapper is recognised in known languages and otherwise inferred from the file.
+2. **Sent as plays** to `POST /api/import/plays`, a thousand at a time. Each track gets a provisional id — an *alias*: `yt:<video id>` or `am:<hash of artist, title, album>` — with a provisional row in `tracks`, so the plays are in the charts at once, by name.
+3. **Identified in the background** (phase M of `lib/enrichment.ts`): each alias is looked up among catalogue tracks already on file, then by Spotify search with the app token; `lib/imports/match.ts` decides whether a result is the same song, and prefers "no match" to a wrong one. On a match the plays move to the catalogue track (so the same song played on two services is one row in the charts) and `track_aliases` remembers the answer — which is also what makes re-importing a file add nothing.
+
+Plays keep their origin in `listening_events.source` (`apple_music_export`, `youtube_music_takeout`), shown in the history lists and the CSV export, and `DELETE /api/import/plays?service=…` takes an import back.
+
+Not built, and why: live connections. Apple Music (MusicKit: library, playback for subscribers) needs the site owner's Apple Developer membership and key; YouTube (playlists and likes via the Data API, playback as an embedded video) needs the API enabled and Google's verification of the `youtube.readonly` scope for public use; SoundCloud needs Artist Pro credentials and could offer history and library but not in-page playback.
 
 ## Demo mode internals
 

@@ -2379,3 +2379,185 @@ html[data-player="on"] .enrich-note { bottom: calc(var(--player-height, 74px) + 
   .np-transport .player-scrub { display: flex; }
   .np-transport-buttons { display: flex; align-items: center; justify-content: center; gap: 22px; margin-top: 10px; }
 }
+
+/* ─────────────────────────────────────────────────────
+   Sources (/sources — components/sources)
+   One ruled card per service: what has come from it, and how to bring
+   more in.
+   ───────────────────────────────────────────────────── */
+.sources {
+  display: grid;
+  gap: 22px;
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 28px 28px 56px;
+}
+.sources-status,
+.sources-note {
+  font-family: var(--font-mincho);
+  font-style: italic;
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.sources-status {
+  padding: 12px 16px;
+  border: 1px dashed var(--rule);
+  color: var(--ink);
+}
+.sources-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 10px;
+  border-radius: 50%;
+  background: var(--ember);
+  vertical-align: middle;
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+.source-card { padding: 22px 24px 24px; border: 1px solid var(--rule); background: var(--paper); }
+.source-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 24px;
+  flex-wrap: wrap;
+}
+.source-name {
+  margin-top: 6px;
+  font-family: var(--font-serif);
+  font-weight: 500;
+  font-size: 28px;
+  letter-spacing: -0.015em;
+  line-height: 1.1;
+  color: var(--ink);
+}
+.source-tally {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  text-align: right;
+}
+.source-tally > :first-child { color: var(--ink); font-size: 12.5px; }
+.source-blurb {
+  margin-top: 12px;
+  max-width: 68ch;
+  font-family: var(--font-mincho);
+  font-style: italic;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.source-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 18px; }
+
+/* Where a file is chosen or dropped; also where progress shows. */
+.source-drop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 18px;
+  margin-top: 18px;
+  padding: 18px;
+  border: 1px dashed var(--rule);
+  transition: background-color 0.15s ease;
+}
+.source-drop[data-over="true"] { background: var(--paper-2); border-style: solid; }
+.source-drop[data-busy="true"] { border-style: solid; }
+.source-choose { cursor: pointer; }
+/* The file input is hidden; show its focus on the label that stands for it. */
+.source-drop input:focus-visible + .source-choose { outline: 2px solid var(--ink); outline-offset: 2px; }
+.source-drop-hint { font-family: var(--font-sans); font-size: 12.5px; color: var(--muted); }
+.source-drop-hint em { font-family: var(--font-mono); font-style: normal; font-size: 11.5px; color: var(--ink); }
+
+.source-progress { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px 16px; width: 100%; }
+.source-progress-text { font-family: var(--font-serif); font-size: 15px; color: var(--ink); }
+.source-bar { grid-column: 1 / -1; grid-row: 2; height: 3px; background: var(--paper-3); }
+.source-bar > div { height: 100%; background: var(--ember); transition: width 0.25s ease; }
+.source-cancel {
+  padding: 6px 12px;
+  border: 1px solid var(--rule);
+  background: transparent;
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ink);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.source-cancel:hover:not(:disabled) { background: var(--ink); color: var(--paper); }
+.source-cancel:disabled { opacity: 0.6; cursor: progress; }
+
+.source-outcome,
+.source-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-left: 4px solid var(--moss);
+  background: var(--paper-2);
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+.source-outcome > :first-child,
+.source-confirm > :first-child { flex: 1 1 320px; min-width: 0; }
+.source-confirm { border-left-color: var(--ember); }
+.source-problem {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-left: 4px solid var(--ember);
+  background: var(--paper-2);
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+.source-steps { margin-top: 16px; font-family: var(--font-sans); font-size: 13.5px; line-height: 1.6; color: var(--ink); }
+.source-steps summary {
+  width: fit-content;
+  padding-bottom: 1px;
+  border-bottom: 1px solid var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  list-style: none;
+}
+.source-steps summary::-webkit-details-marker { display: none; }
+.source-steps summary::after { content: ' ↓'; }
+.source-steps[open] summary::after { content: ' ↑'; }
+.source-steps ol { display: grid; gap: 8px; max-width: 70ch; margin: 14px 0 0; padding-left: 22px; }
+.source-steps p { max-width: 70ch; margin-top: 12px; color: var(--muted); }
+.source-steps a { color: inherit; }
+
+.source-remove {
+  margin-top: 16px;
+  padding: 0 0 1px;
+  border: 0;
+  border-bottom: 1px solid currentColor;
+  background: none;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.source-remove:hover:not(:disabled) { color: var(--ember); }
+.source-remove:disabled { opacity: 0.5; cursor: default; }
+
+@media (max-width: 720px) {
+  .sources { padding: 20px 16px 40px; gap: 16px; }
+  .source-card { padding: 18px 16px 20px; }
+  .source-name { font-size: 24px; }
+  .source-tally { align-items: flex-start; text-align: left; }
+  .source-drop { padding: 14px; }
+}

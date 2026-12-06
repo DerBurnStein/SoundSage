@@ -7,6 +7,7 @@ export const dynamic = 'force-dynamic';
 import Link from 'next/link';
 import type { Metadata } from 'next';
 import { auth } from '@/lib/auth';
+import { hasAnyPlays } from '@/lib/import-plays';
 import { parseRange } from '@/lib/range';
 import { resolveUserTimezone } from '@/lib/timezone';
 import { wallClockToUTC } from '@/lib/history-window';
@@ -66,7 +67,8 @@ export default async function HistoryPage({ searchParams }: PageProps) {
   if (!session) return <SignInPrompt action={<SignInButton />} />;
 
   const conn = await getSpotifyConnection(session.userId);
-  if (!conn.connected) return <ConnectSpotifyPrompt />;
+  // Something to show: a Spotify connection, or history imported from elsewhere.
+  if (!conn.connected && !(await hasAnyPlays(session.userId))) return <ConnectSpotifyPrompt />;
 
   const tz = await resolveUserTimezone(session.userId, null);
   const today = localDateString(new Date(), tz);

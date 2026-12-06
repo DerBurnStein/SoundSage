@@ -63,7 +63,7 @@ test.describe('signed out', () => {
   });
 
   test('dashboard tabs ask for sign-in instead of erroring', async ({ page }) => {
-    for (const path of ['/overview', '/history', '/patterns', '/tracks', '/artists', '/playlists', '/playlists/liked']) {
+    for (const path of ['/overview', '/history', '/patterns', '/tracks', '/artists', '/playlists', '/playlists/liked', '/sources']) {
       const res = await page.goto(`${base}${path}`);
       expect(res?.status()).toBe(200);
       await expect(page.getByRole('button', { name: /sign in with google/i })).toBeVisible();
@@ -86,6 +86,7 @@ test.describe('signed out', () => {
       '/api/player/lyrics?id=4u7EnebtmKWzUH433cf5Qv',
       '/api/player/info?id=4u7EnebtmKWzUH433cf5Qv',
       '/api/player/credits?id=4u7EnebtmKWzUH433cf5Qv',
+      '/api/sources',
     ]) {
       expect((await request.get(`${base}${path}`)).status(), path).toBe(401);
     }
@@ -255,7 +256,7 @@ test.describe('demo dashboard', () => {
 
   test('nothing overflows sideways on a phone', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    for (const path of ['/', '/overview', '/history', '/patterns', '/tracks', '/artists', '/playlists', '/playlists/liked']) {
+    for (const path of ['/', '/overview', '/history', '/patterns', '/tracks', '/artists', '/playlists', '/playlists/liked', '/sources']) {
       await page.goto(`${base}${path}`);
       const { scroll, client } = await page.evaluate(() => ({
         scroll: document.documentElement.scrollWidth,
@@ -731,5 +732,55 @@ test.describe('listen (demo)', () => {
     // The demo has no Spotify connection to add permissions to.
     const ask = await page.request.post(`${base}/api/spotify/connect/start`, { data: { playlists: true } });
     expect(ask.status()).toBe(403);
+  });
+});
+
+// Other services. Importing needs an account of one's own, so what the demo
+// can show is the page itself and that the doors are shut where they should
+// be; the importers' reading and matching are covered by the unit tests.
+test.describe('sources (demo)', () => {
+  test.beforeEach(async ({ page }) => {
+    await enterDemo(page);
+  });
+
+  test('the Sources page lists each service and how to bring its history in', async ({ page }) => {
+    await page.goto(`${base}/sources`);
+    await expect(page.getByRole('heading', { name: 'Where your listening comes from' })).toBeVisible();
+
+    const spotify = page.getByRole('region', { name: 'Spotify' });
+    await expect(spotify).toContainText(/generated for the demo/i);
+
+    for (const name of ['Apple Music', 'YouTube Music']) {
+      const card = page.getByRole('region', { name });
+      await expect(card.getByRole('heading', { name })).toBeVisible();
+      // The demo is everyone's; nobody imports into it.
+      await expect(card).toContainText('Sign in with an account of your own');
+      await expect(card.locator('input[type=file]')).toHaveCount(0);
+    }
+
+    // It is reachable from the footer on any page.
+    await page.goto(`${base}/tracks`);
+    await page.getByRole('navigation', { name: 'Footer' }).getByRole('link', { name: 'Sources' }).click();
+    await expect(page).toHaveURL(/\/sources$/);
+  });
+
+  test('the routes behind it: readable by the demo, never writable', async ({ page }) => {
+    const summary = await (await page.request.get(`${base}/api/sources`)).json();
+    expect(Object.keys(summary.bySource).length).toBeGreaterThan(0);
+    expect(summary.awaitingMatch).toBe(0);
+
+    const play = { title: 'A Song', artist: 'An Artist', album: null, playedAt: '2024-01-01T00:00:00Z', msPlayed: null, durationMs: null, ref: null };
+    const add = await page.request.post(`${base}/api/import/plays`, { data: { service: 'apple_music', plays: [play] } });
+    expect(add.status()).toBe(403);
+    const remove = await page.request.delete(`${base}/api/import/plays?service=youtube_music`);
+    expect(remove.status()).toBe(403);
+  });
+});
+
+test.describe('sources (signed out)', () => {
+  test('imports are refused without a session', async ({ request }) => {
+    const add = await request.post(`${base}/api/import/plays`, { data: { service: 'apple_music', plays: [] } });
+    expect(add.status()).toBe(401);
+    expect((await request.delete(`${base}/api/import/plays?service=apple_music`)).status()).toBe(401);
   });
 });

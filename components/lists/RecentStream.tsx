@@ -288,6 +288,12 @@ function RecentStreamShell({ events, animateInsert, timeFormat, timeZone, kicker
                 <em style={{ fontFamily: 'var(--font-mincho)', fontSize: 12 }}>
                   {ev.track.artists.map((a) => a.name).join(', ')}
                 </em>
+                {/* Plays brought in from another service say where from. */}
+                {ev.via && (
+                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: 9.5, letterSpacing: '0.04em', color: 'var(--dim)' }}>
+                    {' · '}{ev.via.toUpperCase()}
+                  </span>
+                )}
               </div>
             </div>
             {timeFormat !== 'relative' ? (

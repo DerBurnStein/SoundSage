@@ -115,6 +115,8 @@ export const TopArtistsResponseSchema = z.object({
 export const RecentEventSchema = z.object({
   id: z.string(),
   playedAt: z.string(),
+  // Set on plays imported from another service ("Apple Music", "YouTube Music").
+  via: z.string().optional(),
   track: z.object({
     id: z.string(),
     name: z.string(),

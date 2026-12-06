@@ -125,6 +125,11 @@ export interface RecentEvent {
   playedAt: string;
   /** How long the play lasted, when known (day and week views only). */
   msPlayed?: number | null;
+  /**
+   * The service the play was imported from, when it wasn't recorded from
+   * Spotify: "Apple Music", "YouTube Music". Absent for Spotify plays.
+   */
+  via?: string;
   track: {
     id:      string;
     name:    string;
